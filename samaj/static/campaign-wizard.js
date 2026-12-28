@@ -395,6 +395,11 @@
   /* Apply Filters -> audience preview (Req 3.7)                */
   /* ---------------------------------------------------------- */
 
+  function setFiltersExpanded(expanded) {
+    el("cm-r-toggle-filters").setAttribute("aria-expanded", String(expanded));
+    el("cm-r-filters").classList.toggle("hidden", !expanded);
+  }
+
   function applyFilters() {
     var query = buildQuery(true);
     var url =
@@ -425,6 +430,7 @@
       })
       .then(function (data) {
         state.recipients = (data && data.recipients) || [];
+        setFiltersExpanded(!state.recipients.length);
         /* Keep selections made under previous filters so the user  */
         /* can build an audience across multiple areas. Re-render    */
         /* against the new list; already-selected rows stay checked. */
@@ -442,6 +448,7 @@
       .catch(function () {
         if (elApplyStatus) {
           elApplyStatus.textContent = "Failed to load recipients.";
+          setFiltersExpanded(true);
         }
       })
       .then(function () {
@@ -2690,6 +2697,7 @@
   /* ---------------------------------------------------------- */
 
   function resetState() {
+    setFiltersExpanded(false);
     state.currentStep = 1;
     state.recipients = [];
     state.selectedIds = new Set();
@@ -2811,6 +2819,9 @@
     populateDistricts();
     fetchSurnameGroups();
 
+    el("cm-r-toggle-filters").addEventListener("click", function () {
+      setFiltersExpanded(this.getAttribute("aria-expanded") !== "true");
+    });
     if (elApply) {
       elApply.addEventListener("click", applyFilters);
     }
