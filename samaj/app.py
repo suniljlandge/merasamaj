@@ -4286,7 +4286,7 @@ def create_app(config=None, collection=None, correction_collection=None):
 
     # ---- Campaign Manager API routes ----
 
-    @app.get("/api/campaigns/audience-preview")
+    @app.route("/api/campaigns/audience-preview", methods=["GET", "POST"])
     @require_campaigner
     def campaign_audience_preview():
         """Return HOF recipients matching cascading area filters for Step 1 of
@@ -4305,6 +4305,8 @@ def create_app(config=None, collection=None, correction_collection=None):
             return None
 
         filters = {
+            # Keep mobile searches in the POST body, out of URL access logs.
+            "search": request.form.get("search", "").strip(),
             "districts": parse_csv_param("district", "districts"),
             "talukas": parse_csv_param("taluka", "talukas"),
             "surnameGroups": parse_csv_param("surnameGroup", "surnameGroups"),

@@ -71,7 +71,7 @@
   /* DOM references (resolved on init). */
   var root;
   var elDistricts, elTalukas, elSurnames, elAreas;
-  var elApply, elApplyStatus;
+  var elApply, elApplyStatus, elSearch, searchTimer, previewRequest;
   var elSelectAll, elSelectedCount, elRecipients;
   var elError, elNext;
 
@@ -401,6 +401,11 @@
   }
 
   function applyFilters() {
+    clearTimeout(searchTimer);
+    if (previewRequest) previewRequest.abort();
+    previewRequest = new AbortController();
+    var signal = previewRequest.signal;
+    var search = elSearch.value.trim();
     var query = buildQuery(true);
     var url =
       "/api/campaigns/audience-preview" + (query ? "?" + query : "");
@@ -421,7 +426,12 @@
       elApply.disabled = true;
     }
 
-    fetch(url, { credentials: "same-origin" })
+    fetch(url, {
+      credentials: "same-origin",
+      signal: signal,
+      method: search ? "POST" : "GET",
+      body: search ? new URLSearchParams({ search: search }) : undefined,
+    })
       .then(function (res) {
         if (!res.ok) {
           throw new Error("audience-preview " + res.status);
@@ -429,8 +439,9 @@
         return res.json();
       })
       .then(function (data) {
+        if (signal.aborted) return;
         state.recipients = (data && data.recipients) || [];
-        setFiltersExpanded(!state.recipients.length);
+        if (!search) setFiltersExpanded(!state.recipients.length);
         /* Keep selections made under previous filters so the user  */
         /* can build an audience across multiple areas. Re-render    */
         /* against the new list; already-selected rows stay checked. */
@@ -446,13 +457,14 @@
         }
       })
       .catch(function () {
+        if (signal.aborted) return;
         if (elApplyStatus) {
           elApplyStatus.textContent = "Failed to load recipients.";
-          setFiltersExpanded(true);
+          if (!search) setFiltersExpanded(true);
         }
       })
       .then(function () {
-        if (elApply) {
+        if (!signal.aborted && elApply) {
           elApply.disabled = false;
         }
       });
@@ -2697,6 +2709,10 @@
   /* ---------------------------------------------------------- */
 
   function resetState() {
+    clearTimeout(searchTimer);
+    if (previewRequest) previewRequest.abort();
+    elSearch.value = "";
+    elApply.disabled = false;
     setFiltersExpanded(false);
     state.currentStep = 1;
     state.recipients = [];
@@ -2776,6 +2792,7 @@
     elSurnames = el("cm-r-surnames");
     elAreas = el("cm-r-areas");
     elApply = el("cm-r-apply");
+    elSearch = el("cm-r-search");
     elApplyStatus = el("cm-r-apply-status");
     elSelectAll = el("cm-r-select-all");
     elSelectedCount = el("cm-r-selected-count");
@@ -2819,6 +2836,14 @@
     populateDistricts();
     fetchSurnameGroups();
 
+    elSearch.addEventListener("input", function () {
+      clearTimeout(searchTimer);
+      if (previewRequest) previewRequest.abort();
+      searchTimer = setTimeout(applyFilters, 350);
+    });
+    elSearch.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.isComposing) applyFilters();
+    });
     el("cm-r-toggle-filters").addEventListener("click", function () {
       setFiltersExpanded(this.getAttribute("aria-expanded") !== "true");
     });

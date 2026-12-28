@@ -318,6 +318,28 @@ def _scoped_query(query, query_scope=None):
     return merged
 
 
+def _matches_recipient(doc, terms, phone):
+    if phone:
+        mobile = str(doc.get("mobileNumber") or "")
+        if len(phone) == 4:
+            return re.sub(r"\D", "", mobile).endswith(phone)
+        # Avoid exposing masked digits through arbitrary prefix searches.
+        normalized = normalize_wa_number(mobile)
+        return bool(normalized and normalized == phone)
+
+    fields = [doc.get(key) for key in (
+        "firstName", "middleName", "lastName", "cityName", "district", "taluka",
+    )]
+    for member in doc.get("familyMembers") or []:
+        if isinstance(member, dict):
+            fields.extend(member.get(key) for key in ("name", "spouseName", "currentCity"))
+    text = " ".join(
+        str(value or "") for field in fields
+        for value in (field.values() if isinstance(field, dict) else [field])
+    ).casefold()
+    return all(term in text for term in terms)
+
+
 def get_hof_by_area(filters, collection, query_scope=None):
     """
     Query registrations and return HOF (Head of Family) records for selection.
@@ -328,7 +350,7 @@ def get_hof_by_area(filters, collection, query_scope=None):
     classify_area) and is not a stored field.
 
     Args:
-        filters: dict with optional keys, each a list[str] or None:
+        filters: optional search string and the following list filters:
             "districts": e.g. ["Washim", "Amravati"]
             "talukas": e.g. ["Washim", "Malegaon", "Achalpur"]
             "surnameGroups": e.g. ["patil", "jadhav"] (matched lowercased)
@@ -362,11 +384,22 @@ def get_hof_by_area(filters, collection, query_scope=None):
     areas = filters.get("areas")
     area_filter = set(areas) if areas else None
 
+    search = (filters.get("search") or "").strip()
+    terms = search.casefold().split()
+    phone = None
+    if re.fullmatch(r"[+\d()\s-]+", search):
+        digits = re.sub(r"\D", "", search)
+        phone = digits if len(digits) == 4 else normalize_wa_number(search)
+        if not phone:
+            return []
+
     # ---- Query and post-filter ----
     results = []
     seen_mobiles = set()
 
     for doc in collection.find(_scoped_query(query, query_scope)):
+        if terms and not _matches_recipient(doc, terms, phone):
+            continue
         addr1 = _address_en(doc.get("address1"))
         addr2 = _address_en(doc.get("address2"))
         area = classify_area(addr1, addr2)
