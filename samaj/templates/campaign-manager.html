@@ -57,11 +57,12 @@
     src="{{ url_for('static', filename='campaign-manager.js') }}"
   ></script>
 
-  <!-- Task 9.2: Member Directory tab behaviour (isolated from campaign-manager.js) -->
+  {% if is_campaign_admin %}
   <script
     defer
     src="{{ url_for('static', filename='campaign-directory.js') }}"
   ></script>
+  {% endif %}
 
   <!-- Task 10.x/11.x: Campaign wizard step logic (isolated file) -->
   <script
@@ -175,19 +176,17 @@
 
     <!-- ========================================================== -->
     <!-- TAB NAVIGATION                                             -->
-    <!-- Three tabs, left-to-right: Member Directory,              -->
-    <!-- WhatsApp Campaign, Logout. Default active tab is          -->
-    <!-- Member Directory (Requirement 2.1).                       -->
     <!-- ========================================================== -->
     <nav
       class="
-        flex items-center gap-1 bg-slate-100 p-1 rounded-xl mb-6
+        flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl mb-6
         w-fit
       "
       role="tablist"
       aria-label="Campaign manager sections"
       id="cm-tab-nav"
     >
+      {% if is_campaign_admin %}
       <button
         type="button"
         class="cm-tab px-5 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200"
@@ -199,13 +198,14 @@
       >
         Member Directory
       </button>
+      {% endif %}
 
       <button
         type="button"
         class="cm-tab px-5 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200"
         id="cm-tab-campaign"
         role="tab"
-        aria-selected="false"
+        aria-selected="{{ 'false' if is_campaign_admin else 'true' }}"
         aria-controls="cm-panel-campaign"
         data-tab="campaign"
       >
@@ -250,11 +250,7 @@
       </button>
     </nav>
 
-    <!-- ========================================================== -->
-    <!-- TAB PANEL: MEMBER DIRECTORY  (active by default)          -->
-    <!-- PLACEHOLDER for task 9.2: read-only HOF list with text    -->
-    <!-- search + district/taluka filters.                         -->
-    <!-- ========================================================== -->
+    {% if is_campaign_admin %}
     <section
       id="cm-panel-directory"
       class="cm-panel"
@@ -426,15 +422,11 @@
 
       </div>
     </section>
+    {% endif %}
 
-    <!-- ========================================================== -->
-    <!-- TAB PANEL: WHATSAPP CAMPAIGN  (hidden by default)          -->
-    <!-- Contains the 5-step campaign wizard. Tasks 10-11 fill the -->
-    <!-- individual step containers below.                         -->
-    <!-- ========================================================== -->
     <section
       id="cm-panel-campaign"
-      class="cm-panel hidden"
+      class="cm-panel{% if is_campaign_admin %} hidden{% endif %}"
       role="tabpanel"
       aria-labelledby="cm-tab-campaign"
     >
