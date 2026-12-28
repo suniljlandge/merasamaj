@@ -18,7 +18,7 @@
     >
     <link
       rel="stylesheet"
-      href="https://unpkg.com/@xyflow/react@12.10.2/dist/style.css"
+      href="{{ url_for('static', filename='vendor/xyflow-react.css') }}"
     >
     <script>
       window.CURRENT_ROLE = "{{ current_role }}";
@@ -266,39 +266,10 @@
       </section>
     </main>
 
-    <script>
-      // Guard: if the ES module below fails to load (CDN unreachable, network
-      // error, offline), the module body never runs and the loading placeholder
-      // would stay on screen forever. This timeout fires after 12 seconds and
-      // replaces the spinner with a human-readable error. The module script
-      // clears this timer as its very first statement so it never fires when
-      // the CDN is working.
-      window.__treeModuleTimeout = setTimeout(function () {
-        var flow = document.getElementById("family-tree-flow");
-        var title = document.getElementById("family-tree-title");
-        var count = document.getElementById("family-tree-count");
-        if (flow && flow.querySelector(".tree-loading")) {
-          flow.innerHTML =
-            '<div class="tree-error">' +
-            "Could not load the family tree renderer. " +
-            "Please check your internet connection and reload the page." +
-            "</div>";
-        }
-        if (title && title.textContent === "Loading family tree...") {
-          title.textContent = "Family tree unavailable";
-        }
-        if (count) {
-          count.textContent = "Network error";
-        }
-      }, 12000);
-    </script>
-
     <script type="module">
-      clearTimeout(window.__treeModuleTimeout);
-
-      import React from "https://esm.sh/react@18.3.1?dev";
-      import { createRoot } from "https://esm.sh/react-dom@18.3.1/client?dev";
       import {
+        React,
+        createRoot,
         Background,
         Controls,
         Handle,
@@ -308,7 +279,7 @@
         ReactFlow,
         ReactFlowProvider,
         useReactFlow,
-      } from "https://esm.sh/@xyflow/react@12.10.2?dev&bundle&deps=react@18.3.1,react-dom@18.3.1";
+      } from "{{ url_for('static', filename='vendor/family-tree-vendor.js') }}";
 
       const memberId =
         window.location.pathname

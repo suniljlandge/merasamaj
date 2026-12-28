@@ -32,5 +32,9 @@ output/
 whatsapp-web/auth-sessions/
 whatsapp-web/node_modules/
 
+# Family-tree vendor bundle build tooling (output lives in samaj/static/vendor/)
+node_modules/
+_build/
+
 # Media uploads (temporary)
 uploads/
