@@ -3642,7 +3642,12 @@ def create_app(config=None, collection=None, correction_collection=None):
                 "error": "Forbidden"
             }), 403
 
-        document = get_collection().find_one(tenant_query({"_id": document_id}))
+        try:
+            document = get_collection().find_one(tenant_query({"_id": document_id}))
+        except TenantError:
+            return jsonify({
+                "error": "Forbidden"
+            }), 403
 
         if not document:
             return jsonify({
@@ -6219,6 +6224,9 @@ def build_family_tree_graph_data(document):
                 ),
                 "birthDate": clean_text(
                     member.get("birthDate") or ""
+                ),
+                "birthYear": clean_text(
+                    member.get("birthYear") or ""
                 ),
                 "isDeceased": bool(
                     member.get("isDeceased")
