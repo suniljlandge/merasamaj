@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">MeraSamaj list</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#047857</item>
+        <item name="android:statusBarColor">#064E3B</item>
+        <item name="android:navigationBarColor">#064E3B</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

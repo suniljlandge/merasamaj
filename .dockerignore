@@ -1,5 +1,7 @@
 .git
 .omx
+android
+output/android
 .playwright-cli
 __pycache__
 *.pyc
