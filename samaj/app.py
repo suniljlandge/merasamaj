@@ -4584,8 +4584,24 @@ def create_app(config=None, collection=None, correction_collection=None):
                 sent = 0
                 failed = 0
                 errors = []
+                campaign_id = ObjectId()
+                city_id = current_tenant_scope().city_id
+                msg_records = []
                 for recipient in recipients:
                     phone = recipient.get("mobileNumber", "").replace("+", "")
+                    # Record this attempt before any early exit. Only a successful
+                    # send changes its status, independently of recipient order.
+                    message = {
+                        "campaignId": campaign_id,
+                        "cityId": city_id,
+                        "recipientName": recipient.get("name", ""),
+                        "recipientMobile": phone,
+                        "status": "failed",
+                        "channel": "web",
+                        "sentAt": None,
+                        "error": None,
+                    }
+                    msg_records.append(message)
                     if not phone:
                         failed += 1
                         continue
@@ -4629,6 +4645,8 @@ def create_app(config=None, collection=None, correction_collection=None):
                             errors.append(f"{phone}: Daily limit reached")
                             failed += 1
                         else:
+                            message["status"] = "sent"
+                            message["sentAt"] = datetime.now(timezone.utc)
                             sent += 1
                     except Exception as send_err:
                         errors.append(f"{phone}: {str(send_err)[:100]}")
@@ -4639,20 +4657,17 @@ def create_app(config=None, collection=None, correction_collection=None):
                     time.sleep(3)
 
                 # Save campaign record for "My Campaigns" history
-                from datetime import datetime, timezone as tz
-                from bson import ObjectId as OId
-                now = datetime.now(tz.utc)
+                now = datetime.now(timezone.utc)
                 try:
-                    account_oid = OId(str(account_id))
+                    account_oid = ObjectId(str(account_id))
                 except Exception:
                     account_oid = account_id
 
-                campaign_id = OId()
                 web_campaign = {
                     "_id": campaign_id,
                     "name": f"WhatsApp Web Campaign {now.strftime('%d %b %Y %H:%M')}",
                     "accountId": account_oid,
-                    "cityId": current_tenant_scope().city_id,
+                    "cityId": city_id,
                     "templateName": template_name or "custom",
                     "templateLanguage": payload.get("templateLanguage", ""),
                     "recipientCount": len(recipients),
@@ -4670,31 +4685,6 @@ def create_app(config=None, collection=None, correction_collection=None):
                 }
                 get_collection().database["campaigns"].insert_one(web_campaign)
 
-                # Save individual message records for the delivery report
-                msg_records = []
-                sent_idx = 0
-                failed_idx = 0
-                for recipient in recipients:
-                    phone = recipient.get("mobileNumber", "").replace("+", "")
-                    name = recipient.get("name", "")
-                    # Determine if this recipient was sent or failed
-                    # (We track them in order — first N are sent, rest failed)
-                    msg_status = "sent" if sent_idx < sent else "failed"
-                    if msg_status == "sent":
-                        sent_idx += 1
-                    else:
-                        failed_idx += 1
-
-                    msg_records.append({
-                        "campaignId": campaign_id,
-                        "recipientName": name,
-                        "recipientMobile": phone,
-                        "status": msg_status,
-                        "channel": "web",
-                        "sentAt": now if msg_status == "sent" else None,
-                        "error": None,
-                    })
-
                 if msg_records:
                     get_collection().database["campaign_messages"].insert_many(msg_records)
 
@@ -4705,7 +4695,7 @@ def create_app(config=None, collection=None, correction_collection=None):
                     "failed": failed,
                     "total": len(recipients),
                     "errors": errors[:10],
-                    "campaignId": str(web_campaign["_id"]),
+                    "campaignId": str(campaign_id),
                     "message": f"Sent {sent}/{len(recipients)} messages via WhatsApp Web (free)"
                 })
             except Exception as exc:
@@ -4756,8 +4746,8 @@ def create_app(config=None, collection=None, correction_collection=None):
     def list_campaigns():
         """Return all campaigns belonging to the authenticated campaigner.
 
-        Campaigns are filtered by accountId matching the campaigner's
-        public_account_id stored in the session. accountId is persisted as an
+        Campaigns are filtered by accountId matching the campaigner's public
+        account or staff user ID. accountId is persisted as an
         ObjectId, so the session id is coerced via ensure_object_id
         (Requirement 8.4).
 
@@ -4773,7 +4763,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             )
         else:
             account_object_id = ensure_object_id(
-                session.get("public_account_id", "")
+                session.get("public_account_id", "") or session.get("user_id", "")
             )
 
             campaigns = list(
@@ -4805,7 +4795,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             }))
         else:
             account_object_id = ensure_object_id(
-                session.get("public_account_id", "")
+                session.get("public_account_id", "") or session.get("user_id", "")
             )
 
             campaign = get_campaigns_collection().find_one(tenant_query({
@@ -4951,7 +4941,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             }))
         else:
             account_object_id = ensure_object_id(
-                session.get("public_account_id", "")
+                session.get("public_account_id", "") or session.get("user_id", "")
             )
 
             campaign_doc = get_campaigns_collection().find_one(tenant_query({
