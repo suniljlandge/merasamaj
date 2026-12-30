@@ -13,6 +13,10 @@ CITY_OWNED_COLLECTIONS = (
 
 def ensure_tenant_indexes(database, registration_collection):
     registration_collection.create_index("cityId")
+    registration_collection.create_index("familyMembers.contactNumber")
+    database["campaign_device_requests"].create_index([("mobile", 1), ("status", 1)])
+    database["campaign_device_requests"].create_index([("cityId", 1), ("requestedAt", -1)])
+    database["campaign_device_requests"].create_index("expiresAt", expireAfterSeconds=0)
 
     for collection_name in CITY_OWNED_COLLECTIONS:
         database[collection_name].create_index("cityId")

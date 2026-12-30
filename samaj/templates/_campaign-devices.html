@@ -1,0 +1,43 @@
+<section class="directory-search-card" id="campaign-devices" aria-labelledby="devices-title"
+         style="max-width:calc(100vw - 24px);">
+  <div class="directory-table-header">
+    <div>
+      <p class="directory-eyebrow">MeraSamaj list</p>
+      <h2 id="devices-title">Campaigner device approvals</h2>
+    </div>
+    <button type="button" class="button-secondary" id="devices-refresh">Refresh</button>
+  </div>
+  <p>
+    Verify the member in person or call their registered number. Ask them to read
+    the code on their phone and check that it matches. No OTP is sent.
+    Approving a phone signs out the member and replaces any previously approved phone.
+  </p>
+  <div class="field" style="display:flex;flex-wrap:wrap;gap:12px;">
+    <select id="devices-filter" aria-label="Device status" style="width:auto;">
+      <option value="pending">Pending</option>
+      <option value="approved">Approved</option>
+    </select>
+    <input type="search" id="devices-search" aria-label="Search campaigner devices"
+           placeholder="Name, city or last 4 digits" style="flex:1 1 240px;min-width:0;">
+  </div>
+  <p id="devices-status" class="section-note" role="status"></p>
+  <div id="devices-list"></div>
+  <template id="device-row">
+    <article style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 0;border-top:1px solid var(--hairline);overflow-wrap:anywhere;">
+      <div style="flex:1 1 240px;">
+        <strong data-member></strong>
+        <div data-details class="section-note"></div>
+      </div>
+      <div style="flex:1 1 200px;">
+        <div data-device></div>
+        <div data-date class="section-note"></div>
+      </div>
+      <strong data-code style="color:var(--brand-green-dark);font-variant-numeric:tabular-nums;"></strong>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <button type="button" class="button-primary" data-approve style="width:auto;">Approve</button>
+        <button type="button" class="button-secondary" data-deny style="color:var(--danger);"></button>
+      </div>
+    </article>
+  </template>
+</section>
+<script defer src="{{ url_for('static', filename='campaign-devices.js') }}"></script>

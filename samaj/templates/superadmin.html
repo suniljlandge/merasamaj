@@ -21,6 +21,10 @@
 
     <main class="directory-layout">
 
+      {% if current_role == "super_admin" %}
+        {% include "_campaign-devices.html" %}
+      {% endif %}
+
       <section class="directory-search-card" id="city-management-panel">
         <div class="directory-table-header">
           <div><p class="directory-eyebrow">Tenancy</p><h2>City management</h2></div>

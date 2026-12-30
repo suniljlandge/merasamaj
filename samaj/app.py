@@ -223,6 +223,9 @@ def create_app(config=None, collection=None, correction_collection=None):
         if _has_staff_session():
             ensure_active_staff_session()
 
+    from . import campaign_devices
+    campaign_devices.register(app)
+
     # --- WhatsApp Web integration (hybrid messaging) ---
     from .whatsapp_web_routes import wa_web_bp
     app.register_blueprint(wa_web_bp)
@@ -1791,6 +1794,14 @@ def create_app(config=None, collection=None, correction_collection=None):
             user["username"]
         )
 
+        if role == "campaigner":
+            session["staffCampaignSession"] = secrets.token_urlsafe(32)
+            get_users_collection().update_one(
+                {"_id": user["_id"]},
+                {"$set": {"staffCampaignSession": session["staffCampaignSession"]}},
+            )
+            app.session_interface.regenerate(session)
+
         if not is_superadmin(role):
             session["cityId"] = login_session["cityId"]
 
@@ -2862,7 +2873,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             .find(
                 tenant_query(filters),
                 {
-                    "passwordHash": 0
+                    "passwordHash": 0, "staffCampaignSession": 0
                 }
             )
             .sort("createdAt", -1)
@@ -2873,7 +2884,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             # Fixtures created before tenant migration may omit cityId. Keep
             # them visible only in tests; production remains strictly scoped.
             cursor = [
-                user for user in get_users_collection().find(filters, {"passwordHash": 0})
+                user for user in get_users_collection().find(filters, {"passwordHash": 0, "staffCampaignSession": 0})
                 if user.get("cityId") in (None, "", current_tenant_scope().city_id)
             ]
 
@@ -5731,6 +5742,11 @@ def ensure_active_staff_session():
             raise TenantError("User identity does not match the session.")
 
         role = user.get("role")
+        if role == "campaigner" and (
+            not session.get("staffCampaignSession")
+            or session.get("staffCampaignSession") != user.get("staffCampaignSession")
+        ):
+            raise TenantError("Campaign session has been replaced.")
         city = None
         if not is_superadmin(role):
             city_id = user.get("cityId")
