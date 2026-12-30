@@ -24,35 +24,62 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
+import java.util.LinkedHashMap;
+import java.util.function.Consumer;
+import android.graphics.Typeface;
+import android.widget.CheckBox;
+import static android.view.ViewGroup.LayoutParams.*;
 import java.util.TreeSet;
 
 final class Members {
     private static final String AUDIENCE = "/api/campaigns/audience-preview";
     private static final String[] FIELDS = {"district", "taluka", "surnameGroup", "area"};
     private static final int PAGE_SIZE = 10;
-    private enum Mode { ALL, FAVORITES, SELECTED }
+    private enum Mode { ALL, FAVORITES, SELECTED, GROUP }
     private final MainActivity a;
 
     Members(MainActivity a) { this.a = a; }
 
-    void show() { new Directory(Mode.ALL).open(); }
-    void search(String query, boolean focus) {
+    Runnable directory(String query, boolean focus) {
         Directory list = new Directory(Mode.ALL);
         list.initialQuery = query;
-        list.open();
-        if (focus) {
-            list.search.requestFocus();
-            list.search.post(() -> a.getSystemService(InputMethodManager.class)
-                    .showSoftInput(list.search, InputMethodManager.SHOW_IMPLICIT));
-        }
+        list.focusSearch = focus;
+        return list::open;
     }
     void family(JSONObject person) {
         a.remember(person);
-        a.push(() -> tree(id(person), name(person)));
+        a.push(() -> new FamilyTree(a).show(id(person), name(person)));
     }
-    void favorites() { new Directory(Mode.FAVORITES).open(); }
+    Runnable favorites() { return new Directory(Mode.FAVORITES)::open; }
+    String listTitle() { return t("Campaign list","मोहिमेची यादी","अभियान सूची"); }
     void review() { new Directory(Mode.SELECTED).open(); }
+
+    void pickGroup(String name, Set<String> initial, Consumer<Set<String>> save) {
+        Directory picker = new Directory(Mode.GROUP);
+        picker.groupName = name;
+        picker.chosen.addAll(initial);
+        picker.save = save;
+        a.push(picker::open);
+    }
+
+    private Button icon(LinearLayout row, String symbol, String description, Runnable action) {
+        Button b = a.link(row, symbol, action);
+        b.setTextSize(23);
+        b.setContentDescription(description);
+        b.setLayoutParams(new LinearLayout.LayoutParams(a.dp(48), WRAP_CONTENT));
+        return b;
+    }
+
+    private void addToGroup(JSONObject person) {
+        a.remember(person);
+        LinkedHashMap<String,JSONObject> single = new LinkedHashMap<>();
+        single.put(id(person),person);
+        a.addToGroup(single);
+    }
+
+    void recent(LinearLayout parent, JSONObject person) {
+        new Directory(Mode.ALL).memberRow(parent,person);
+    }
 
     private String t(String en, String mr, String hi) { return a.t(en, mr, hi); }
     private String name(JSONObject person) {
@@ -92,10 +119,14 @@ final class Members {
         final List<JSONObject> matches = new ArrayList<>();
         List<JSONObject> source = Collections.emptyList();
         LinearLayout result, filterPanel;
-        TextView count;
+
         EditText search;
         String initialQuery = "";
-        Button filterButton, bulkButton;
+        boolean focusSearch;
+        Button filterButton, bulkButton, saveButton;
+        final Set<String> chosen = new LinkedHashSet<>();
+        String groupName;
+        Consumer<Set<String>> save;
         int requestNumber;
         final Runnable runSearch = this::load;
 
@@ -107,19 +138,48 @@ final class Members {
         void open() {
             String title = mode == Mode.ALL ? t("Members", "सदस्य", "सदस्य")
                     : mode == Mode.FAVORITES ? t("Favourites", "आवडते", "पसंदीदा")
-                    : t("Selected members", "निवडलेले सदस्य", "चुने हुए सदस्य");
+                    : mode == Mode.GROUP ? groupName : listTitle();
             LinearLayout page = a.page(title);
-            if (mode == Mode.SELECTED && a.selected.isEmpty()) {
-                a.text(page, t("Select members to start a campaign.", "मोहीम सुरू करण्यासाठी सदस्य निवडा.", "अभियान शुरू करने के लिए सदस्य चुनें।"));
-                a.button(page, t("Find members", "सदस्य शोधा", "सदस्य खोजें"), a::showMembers);
+            page.setBackgroundColor(a.surface);
+            if (mode == Mode.GROUP) {
+                a.muted(page,t("Choose group members", "गटाचे सदस्य निवडा", "समूह के सदस्य चुनें"));
+                LinearLayout footer=a.pickerFooter();
+                saveButton=a.button(footer,"",() -> {
+                    if (chosen.isEmpty()) return;
+                    a.back();
+                    save.accept(new LinkedHashSet<>(chosen));
+                });
+            } else if (mode == Mode.SELECTED) {
+                a.muted(page,t("Recipients for your next message","पुढील संदेशासाठी सदस्य","अगले संदेश के लिए सदस्य"));
+                if (a.selected.isEmpty()) {
+                    a.heading(page,t("Your list is empty","यादी रिकामी आहे","सूची खाली है"));
+                    a.button(page,t("Add members","सदस्य जोडा","सदस्य जोड़ें"),a::showMembers);
+                    a.secondary(page,t("Add a group","गट जोडा","समूह जोड़ें"),a::showGroups);
+                    return;
+                }
+                a.button(page,t("Start campaign","मोहीम सुरू करा","अभियान शुरू करें")+"  ·  "+a.selected.size(),a::showCampaigns);
+                LinearLayout options=a.row(page);
+                a.secondary(options,t("Add members","सदस्य जोडा","सदस्य जोड़ें"),a::showMembers);
+                a.secondary(options,t("Save to group","गटात जतन करा","समूह में सहेजें"),() -> a.addToGroup(new LinkedHashMap<>(a.selected)));
+                LinearLayout actions=a.row(page);
+                a.link(actions,t("Add a group","गट जोडा","समूह जोड़ें"),a::showGroups);
+                String clear=t("Clear list","यादी रिकामी करा","सूची साफ़ करें");
+                a.link(actions,clear,() -> a.confirm(clear+"?",t("Saved groups will stay unchanged.","जतन केलेले गट बदलणार नाहीत.","सहेजे गए समूह नहीं बदलेंगे।"),() -> {
+                    a.selected.clear(); open();
+                }));
+                result=a.box(false);
+                page.addView(result,MATCH_PARENT,WRAP_CONTENT);
+                source=new ArrayList<>(a.selected.values());
+                renderResults();
+                return;
+            } else if (mode == Mode.FAVORITES && a.favorites.isEmpty()) {
+                a.muted(page,t("Tap ☆ beside a member to save them here.","आवडत्या सदस्याजवळ ☆ दाबा.","पसंदीदा सदस्य के पास ☆ दबाएँ।"));
+                a.button(page,t("Find members","सदस्य शोधा","सदस्य खोजें"),a::showMembers);
                 return;
             }
-            if (mode == Mode.FAVORITES && a.favorites.isEmpty()) {
-                a.text(page, t("Tap the star beside a name to add a favourite.", "नावाजवळच्या तारेवर टॅप करून आवडता सदस्य जोडा.", "पसंदीदा बनाने के लिए नाम के पास तारे पर टैप करें।"));
-                a.button(page, t("Find members", "सदस्य शोधा", "सदस्य खोजें"), a::showMembers);
-                return;
-            }
-            search = a.input(page, t("Name, phone or city", "नाव, फोन किंवा शहर", "नाम, फ़ोन या शहर"));
+            if (search!=null) search.removeCallbacks(runSearch);
+            LinearLayout field = a.row(page);
+            search = a.input(field, t("Name, phone or city", "नाव, फोन किंवा शहर", "नाम, फ़ोन या शहर"));
             search.setText(initialQuery);
             search.setSelection(search.length());
             search.setSingleLine(true);
@@ -136,41 +196,41 @@ final class Members {
                 public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 public void onTextChanged(CharSequence s, int start, int before, int count) {}
                 public void afterTextChanged(Editable s) {
+                    initialQuery=s.toString();
                     requestNumber++;
+                    bulkButton.setEnabled(false);
                     search.removeCallbacks(runSearch);
                     result.removeAllViews();
                     search.postDelayed(runSearch, 400);
                 }
             });
-            LinearLayout actions = a.row(page);
-            a.secondary(actions, t("Voice search", "बोलून शोधा", "बोलकर खोजें"), () ->
+            icon(field,"🎙️", t("Voice search", "बोलून शोधा", "बोलकर खोजें"), () ->
                 a.listen(value -> {
                     if (search.isAttachedToWindow()) {
                         search.setText(value);
                         search.setSelection(search.length());
                     }
                 }));
-            filterButton = a.secondary(actions, labels[0], () -> {
+            LinearLayout actions=a.row(page);
+            filterButton = a.link(actions, labels[0], () -> {
                 boolean opening = filterPanel.getVisibility() != View.VISIBLE;
                 filterPanel.setVisibility(opening ? View.VISIBLE : View.GONE);
                 drawFilters();
             });
-            filterPanel = new LinearLayout(a);
-            filterPanel.setOrientation(LinearLayout.VERTICAL);
-            filterPanel.setPadding(0,a.dp(10),0,0);
+            bulkButton=a.link(actions,"",() -> {});
+            filterPanel=a.box(false);
             filterPanel.setVisibility(View.GONE);
-            page.addView(filterPanel);
-            count = a.text(page, "");
-            count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            page.addView(filterPanel,MATCH_PARENT,WRAP_CONTENT);
+            result=a.box(false);
+            page.addView(result,MATCH_PARENT,WRAP_CONTENT);
             updateCount();
-            LinearLayout next = a.row(page);
-            a.button(next, t("Campaign", "मोहीम", "अभियान"), a::showCampaigns);
-            a.secondary(next, t("Groups", "गट", "समूह"), a::showGroups);
-            result = new LinearLayout(a);
-            result.setOrientation(LinearLayout.VERTICAL);
-            result.setPadding(0,a.dp(12),0,0);
-            page.addView(result);
             load();
+            if (focusSearch) {
+                focusSearch=false;
+                search.requestFocus();
+                search.post(() -> a.getSystemService(InputMethodManager.class)
+                        .showSoftInput(search,InputMethodManager.SHOW_IMPLICIT));
+            }
         }
 
         void load() {
@@ -182,11 +242,7 @@ final class Members {
             filterButton.setText(filterTitle());
             filterButton.setEnabled(false);
             filterPanel.setVisibility(View.GONE);
-            if (query.isEmpty() && mode == Mode.SELECTED) {
-                source = new ArrayList<>(a.selected.values());
-                ready();
-                return;
-            }
+            bulkButton.setEnabled(false);
             java.util.function.Consumer<JSONObject> success = response -> {
                 if (!result.isAttachedToWindow() || requestNumber != current) return;
                 List<JSONObject> loaded = new ArrayList<>();
@@ -196,7 +252,6 @@ final class Members {
                     if (person == null || id(person).isEmpty()) continue;
                     String key = id(person);
                     if (mode == Mode.FAVORITES && !a.favorites.contains(key)) continue;
-                    if (mode == Mode.SELECTED && !a.selected.containsKey(key)) continue;
                     loaded.add(person);
                 }
                 source = loaded;
@@ -219,7 +274,11 @@ final class Members {
         }
 
         void updateCount() {
-            count.setText(t("Selected", "निवडले", "चुने गए") + "  " + a.selected.size());
+            if (mode == Mode.GROUP) {
+                saveButton.setText(t("Save group","गट जतन करा","समूह सहेजें")+"  ·  "+chosen.size());
+                saveButton.setEnabled(!chosen.isEmpty());
+                saveButton.setAlpha(chosen.isEmpty()?0.55f:1f);
+            }
             a.updateCount();
         }
 
@@ -298,6 +357,8 @@ final class Members {
                 matches.add(person);
             }
             if (matches.isEmpty()) {
+                bulkButton.setText("");
+                bulkButton.setEnabled(false);
                 a.text(result, t("No matching members", "सदस्य सापडले नाहीत", "कोई सदस्य नहीं मिला"));
                 if (!search.getText().toString().isEmpty() || filters.values().stream().anyMatch(s -> !s.isEmpty())) {
                     a.secondary(result, t("Clear search and filters", "शोध आणि फिल्टर काढा", "खोज और फ़िल्टर हटाएँ"), () -> {
@@ -307,20 +368,26 @@ final class Members {
                 }
                 return;
             }
-            bulkButton = a.secondary(result, "", () -> {});
+            if (mode != Mode.SELECTED) bulkButton.setEnabled(true);
             refreshBulkButton();
             append(0);
         }
 
         void refreshBulkButton() {
-            boolean remove = matches.stream().allMatch(p -> a.selected.containsKey(id(p)));
-            String label = remove ? t("Deselect matches", "निवड काढा", "चयन हटाएँ")
-                    : t("Select all matches", "सर्व निवडा", "सभी चुनें");
-            bulkButton.setText(label + " (" + matches.size() + ")");
+            if (bulkButton==null) return;
+            boolean group=mode==Mode.GROUP;
+            boolean remove=matches.stream().allMatch(p -> group?chosen.contains(id(p)):a.selected.containsKey(id(p)));
+            String label = group
+                    ? (remove?t("Uncheck all","निवड काढा","चयन हटाएँ"):t("Select all","सर्व निवडा","सभी चुनें"))
+                    : (remove?t("Remove from list","यादीतून काढा","सूची से हटाएँ"):t("Add all to list","सर्व यादीत जोडा","सभी सूची में जोड़ें"));
+            bulkButton.setText(label+" ("+matches.size()+")");
             bulkButton.setOnClickListener(v -> {
-                for (JSONObject person : matches) {
-                    if (remove) a.selected.remove(id(person));
-                    else a.selected.put(id(person), person);
+                for (JSONObject person:matches) {
+                    String key=id(person);
+                    if (group) {
+                        if (remove) chosen.remove(key); else chosen.add(key);
+                    } else if (remove) a.selected.remove(key);
+                    else a.selected.putIfAbsent(key,person);
                 }
                 updateCount();
                 renderResults();
@@ -329,7 +396,7 @@ final class Members {
 
         void append(int start) {
             int end = Math.min(matches.size(), start + PAGE_SIZE);
-            for (int i = start; i < end; i++) memberCard(matches.get(i));
+            for (int i = start; i < end; i++) memberRow(result,matches.get(i));
             if (end < matches.size()) {
                 Button more = a.secondary(result, t("Show more", "आणखी पहा", "और देखें"), () -> {});
                 more.setOnClickListener(v -> {
@@ -339,58 +406,86 @@ final class Members {
             }
         }
 
-        void memberCard(JSONObject person) {
-            String key = id(person);
-            String fullName = name(person);
-            String location = details(person.optString("taluka"), person.optString("district"));
-            LinearLayout card = a.card(result);
-            a.heading(card, fullName);
-            a.muted(card, details(location, person.optString("mobileMasked")));
-            LinearLayout contact = a.row(card);
-            Button dial = a.button(contact, a.directCalls() ? t("Call now","आता कॉल करा","अभी कॉल करें")
-                    : t("Call", "कॉल करा", "कॉल करें"), () -> contact(contact, person, false));
-            Button chat = a.button(contact, "WhatsApp", () -> contact(contact, person, true));
-            dial.setContentDescription(dial.getText() + " " + fullName);
-            chat.setContentDescription("WhatsApp " + fullName);
-            LinearLayout extra = a.row(card);
-            a.secondary(extra, t("Family", "कुटुंब", "परिवार") + " (" + person.optInt("membersCount", 1) + ")",
-                () -> family(person));
-            a.secondary(extra, t("Listen", "ऐका", "सुनें"), () -> a.speak(details(fullName, location)));
-            LinearLayout choices = a.row(card);
-            Button fav = a.secondary(choices, "", () -> {});
-            Runnable updateStar = () -> {
-                boolean saved = a.favorites.contains(key);
-                fav.setText(saved ? "★ " + t("Saved", "आवडते", "पसंदीदा") : "☆ " + t("Save", "जतन करा", "सहेजें"));
-                fav.setContentDescription((saved ? t("Unfavourite", "आवडीतून काढा", "पसंदीदा से हटाएँ") :
-                    t("Add favourite", "आवडीत जोडा", "पसंदीदा में जोड़ें")) + " " + fullName);
+        void memberRow(LinearLayout parent,JSONObject person) {
+            String key=id(person), fullName=name(person);
+            String location=details(person.optString("taluka"),person.optString("district"));
+            a.line(parent);
+            LinearLayout entry=a.box(false);
+            entry.setPadding(0,a.dp(10),0,a.dp(12));
+            parent.addView(entry,MATCH_PARENT,WRAP_CONTENT);
+            LinearLayout identity=a.row(entry);
+            LinearLayout info=a.box(false);
+            identity.addView(info,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
+            TextView title=a.text(info,fullName);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            TextView detail=a.muted(info,details(location,person.optString("mobileMasked")));
+            ((LinearLayout.LayoutParams)detail.getLayoutParams()).topMargin=a.dp(2);
+            if (mode==Mode.GROUP) {
+                CheckBox check=new CheckBox(a);
+                check.setButtonTintList(android.content.res.ColorStateList.valueOf(a.accent));
+                check.setChecked(chosen.contains(key));
+                check.setContentDescription(fullName);
+                identity.addView(check,a.dp(48),a.dp(48));
+                check.setOnCheckedChangeListener((v,on) -> {
+                    if (on) chosen.add(key); else chosen.remove(key);
+                    updateCount();
+                    refreshBulkButton();
+                });
+                entry.setOnClickListener(v -> check.toggle());
+                return;
+            }
+            if (mode==Mode.SELECTED) {
+                Button remove=a.link(identity,t("Remove","काढा","हटाएँ"),() -> {
+                    a.selected.remove(key);
+                    open();
+                });
+                remove.setLayoutParams(new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT));
+                remove.setContentDescription(remove.getText()+" "+fullName);
+                return;
+            }
+            icon(identity,"🔊",t("Listen","ऐका","सुनें")+" "+fullName,() -> a.speak(details(fullName,location)));
+            Button star=icon(identity,"","",() -> {});
+            Runnable updateStar=() -> {
+                boolean saved=a.favorites.contains(key);
+                star.setText(saved?"★":"☆");
+                star.setContentDescription((saved?t("Unfavourite","आवडीतून काढा","पसंदीदा से हटाएँ"):
+                        t("Add favourite","आवडीत जोडा","पसंदीदा में जोड़ें"))+" "+fullName);
             };
             updateStar.run();
-            fav.setOnClickListener(v -> {
+            star.setOnClickListener(v -> {
                 a.remember(person);
                 if (!a.favorites.add(key)) a.favorites.remove(key);
                 a.saveLists();
-                if (mode == Mode.FAVORITES) renderResults();
-                else updateStar.run();
+                if(mode==Mode.FAVORITES) renderResults(); else updateStar.run();
             });
-            Button select = a.secondary(choices, "", () -> {});
-            Runnable updateChoice = () -> {
-                boolean selected = a.selected.containsKey(key);
-                select.setText(selected ? "✓ " + t("Selected", "निवडले", "चुना") : t("Select", "निवडा", "चुनें"));
-                select.setContentDescription((selected ? t("Deselect", "निवड काढा", "चयन हटाएँ") :
-                    t("Select", "निवडा", "चुनें")) + " " + fullName);
+            LinearLayout contact=a.row(entry);
+            ((LinearLayout.LayoutParams)contact.getLayoutParams()).topMargin=0;
+            Button dial=a.link(contact,a.directCalls()?t("Call now","आता कॉल करा","अभी कॉल करें"):t("Call","कॉल","कॉल"),
+                    () -> contact(contact,person,false));
+            Button chat=a.link(contact,"WhatsApp",() -> contact(contact,person,true));
+            dial.setContentDescription(dial.getText()+" "+fullName);
+            chat.setContentDescription("WhatsApp "+fullName);
+            a.link(contact,t("Family","कुटुंब","परिवार")+" ("+person.optInt("membersCount",1)+")",() -> family(person));
+            LinearLayout choices=a.row(entry);
+            ((LinearLayout.LayoutParams)choices.getLayoutParams()).topMargin=0;
+            Button select=a.button(choices,"",() -> {});
+            Runnable refresh=() -> {
+                boolean selected=a.selected.containsKey(key);
+                select.setText(selected?t("✓ In list","✓ यादीत आहे","✓ सूची में"):t("+ Add to list","+ यादीत जोडा","+ सूची में जोड़ें"));
+                select.setContentDescription((selected?t("Remove from list","यादीतून काढा","सूची से हटाएँ"):select.getText())+" "+fullName);
+                select.setSelected(selected);
+                a.membershipStyle(select,selected);
             };
-            updateChoice.run();
+            refresh.run();
             select.setOnClickListener(v -> {
                 a.remember(person);
-                if (a.selected.containsKey(key)) a.selected.remove(key);
-                else a.selected.put(key, person);
+                if(a.selected.remove(key)==null) a.selected.put(key,person);
                 updateCount();
-                if (mode == Mode.SELECTED) renderResults();
-                else {
-                    updateChoice.run();
-                    refreshBulkButton();
-                }
+                refresh.run();
+                refreshBulkButton();
             });
+            Button group=a.secondary(choices,t("+ Add to group","+ गटात जोडा","+ समूह में जोड़ें"),() -> addToGroup(person));
+            a.membershipStyle(group,false);
         }
     }
 
@@ -436,74 +531,4 @@ final class Members {
         });
     }
 
-    private void tree(String key, String fullName) {
-        LinearLayout page = a.page(t("Family tree", "कुटुंब वृक्ष", "परिवार वृक्ष"));
-        a.heading(page, fullName);
-        TextView status = a.muted(page, t("Loading…", "लोड होत आहे…", "लोड हो रहा है…"));
-        a.get("/api/family-tree/" + Uri.encode(key), data -> {
-            if (!page.isAttachedToWindow()) return;
-            JSONObject graph = data.optJSONObject("graph");
-            JSONArray nodes = graph == null ? null : graph.optJSONArray("nodes");
-            if (nodes == null || nodes.length() == 0) {
-                status.setText(t("No family details", "कुटुंबाची माहिती नाही", "परिवार का विवरण नहीं है"));
-                return;
-            }
-            page.removeView(status);
-            TreeMap<Integer, List<JSONObject>> generations = new TreeMap<>();
-            Map<String, String> names = new HashMap<>();
-            for (int i = 0; i < nodes.length(); i++) {
-                JSONObject node = nodes.optJSONObject(i);
-                if (node == null || node.optJSONObject("data") == null) continue;
-                JSONObject info = node.optJSONObject("data");
-                names.put(node.optString("id"), info.optString("fullName"));
-                generations.computeIfAbsent(info.optInt("generationOffset"), n -> new ArrayList<>()).add(node);
-            }
-            // Server edges are directed from parents to children for both
-            // parent_of and child_of. Inferred edges do not prove parenthood.
-            Map<String, List<String>> parents = new HashMap<>();
-            Map<String, String> partners = new HashMap<>();
-            JSONArray edges = graph.optJSONArray("edges");
-            for (int i = 0; edges != null && i < edges.length(); i++) {
-                JSONObject edge = edges.optJSONObject(i);
-                if (edge == null || edge.optJSONObject("data") == null) continue;
-                String from = edge.optString("source"), to = edge.optString("target");
-                if (!names.containsKey(from) || !names.containsKey(to)) continue;
-                String type = edge.optJSONObject("data").optString("relationType");
-                if ("spouse_of".equals(type)) {
-                    partners.put(from, names.get(to));
-                    partners.put(to, names.get(from));
-                } else if ("child_of".equals(type) || "parent_of".equals(type)) {
-                    parents.computeIfAbsent(to, n -> new ArrayList<>()).add(names.get(from));
-                }
-            }
-            for (Map.Entry<Integer, List<JSONObject>> entry : generations.entrySet()) {
-                int n = entry.getKey();
-                String group = n == 0 ? t("Same generation", "समान पिढी", "समान पीढ़ी")
-                        : n < 0 ? t("Earlier generation", "मागील पिढी", "पिछली पीढ़ी") + " · " + (-n)
-                        : t("Younger generation", "पुढील पिढी", "अगली पीढ़ी") + " · " + n;
-                a.muted(page, group);
-                for (JSONObject node : entry.getValue()) {
-                    String personId = node.optString("id");
-                    JSONObject info = node.optJSONObject("data");
-                    String relation = info.optBoolean("isApplicant") ? t("Head of family", "कुटुंब प्रमुख", "परिवार के मुखिया")
-                            : info.optString("relationToApplicant");
-                    String summary = details(relation, info.optString("currentCity"),
-                            info.optBoolean("isDeceased") ? t("Deceased", "दिवंगत", "दिवंगत") : "");
-                    String parentNames = String.join(", ", parents.getOrDefault(personId, Collections.emptyList()));
-                    String spouse = partners.getOrDefault(personId, info.optString("spouseName"));
-                    if (!parentNames.isEmpty()) summary = details(summary, t("Parents", "पालक", "माता-पिता") + " · " + parentNames);
-                    if (!spouse.isEmpty()) summary = details(summary, t("Spouse", "जोडीदार", "जीवनसाथी") + " · " + spouse);
-                    LinearLayout person = a.card(page);
-                    a.heading(person, names.get(personId));
-                    if (!summary.isEmpty()) a.text(person, summary);
-                    String speech = details(names.get(personId), summary);
-                    a.secondary(person, t("Listen", "ऐका", "सुनें"), () -> a.speak(speech));
-                }
-            }
-        }, reason -> {
-            if (!page.isAttachedToWindow()) return;
-            status.setText(reason);
-            a.secondary(page, t("Try again", "पुन्हा प्रयत्न करा", "फिर प्रयास करें"), () -> tree(key, fullName));
-        });
-    }
 }

@@ -63,6 +63,7 @@ final class Campaigns {
         } else {
             a.button(card, t("Review recipients", "यादी तपासा", "सूची जाँचें"), () -> a.push(this::recipients));
             a.secondary(card, t("Add members", "सदस्य जोडा", "सदस्य जोड़ें"), a::showMembers);
+            a.secondary(card,t("Add a group","गट जोडा","समूह जोड़ें"),a::showGroups);
         }
         if (pendingPayment != null) {
             JSONObject payment = pendingPayment;
@@ -97,7 +98,10 @@ final class Campaigns {
             String id = ids.get(index);
             JSONObject member = a.selected.get(id);
             if (member == null) return;
-            LinearLayout card = a.card(page);
+            a.line(page);
+            LinearLayout card = a.box(false);
+            card.setPadding(0,a.dp(14),0,a.dp(14));
+            page.addView(card);
             a.heading(card, member.optString("name"));
             a.muted(card, member.optString("mobileMasked") + "  " + member.optString("taluka"));
             LinearLayout actions = a.row(card);

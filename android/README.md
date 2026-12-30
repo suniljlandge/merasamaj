@@ -1,10 +1,10 @@
 # MeraSamaj list
 
-Version 2.1.2 is a native Android client for Android 8.0 and newer. Java views
+Version 2.2 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.1.2.apk` over the previous version.
+`output/android/MeraSamaj-list-2.2.apk` over the previous version.
 Native interface updates require a new APK.
 
 ## Device approval
@@ -43,10 +43,22 @@ the old OTP or WhatsApp login paths. Staff still sign in with passwords.
 
 Use the top language button for English, Marathi or Hindi. Tap the search
 bar to type a name, city or number, or use the microphone. Phone search
-accepts a full number or its last four digits. Family opens a view grouped
-by generation. List reviews selected recipients. Campaign lets you check
-recipients and a message preview before confirming. For interrupted sends,
-check history before retrying.
+accepts a full number or its last four digits. Tap Family to see the
+connected tree. Drag to move, pinch or tap + and − to zoom, and tap Fit
+to see the whole tree. Tap a name for details or to listen.
+
+- **Add to list** selects a recipient for the current campaign. Tap
+  **In list** to undo. Open **List** to review, remove or add recipients.
+- **Add to group** saves a member in a reusable group on this phone.
+  You can add someone directly from the directory without changing the list.
+- **My Groups → Create group** lets you name a group, choose members and
+  save. Open a saved group to edit members, rename it or delete it.
+- **Add to campaign list** combines a group with your current recipients
+  and skips duplicates. **Save to group** saves the current list to a new
+  or existing group. Clearing the list leaves saved groups intact.
+
+Review recipients and the message preview before confirming a campaign.
+For interrupted sends, check history before retrying.
 
 More has font size, dark mode, history, WhatsApp pairing, optional biometric
 unlock on supported Android 9+ devices and sign-out. The phone must have a

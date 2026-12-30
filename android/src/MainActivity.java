@@ -21,11 +21,12 @@ public final class MainActivity extends Activity {
     final Set<String> favorites = new LinkedHashSet<>();
     private final LinkedList<JSONObject> recent = new LinkedList<>();
     private final Deque<Runnable> screens = new ArrayDeque<>();
-    private final Map<String,Set<String>> groups = new TreeMap<>();
+    final Map<String,Set<String>> groups = new TreeMap<>();
     private SharedPreferences prefs, lists;
     private Account account;
     private Campaigns campaigns;
     private Members members;
+    private Groups groupManager;
     private Unlock unlock;
     private Api api;
     private String key = "", displayName = "";
@@ -123,7 +124,7 @@ public final class MainActivity extends Activity {
         parent.addView(child, params);
     }
 
-    private LinearLayout box(boolean horizontal) {
+    LinearLayout box(boolean horizontal) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         return l;
@@ -143,7 +144,7 @@ public final class MainActivity extends Activity {
         return l;
     }
 
-    private TextView label(String s, int sp, int color, boolean bold) {
+    TextView label(String s, int sp, int color, boolean bold) {
         TextView v = new TextView(this);
         v.setText(s);
         v.setTextSize(sp + size);
@@ -198,7 +199,9 @@ public final class MainActivity extends Activity {
         return e;
     }
 
-    LinearLayout page(String title) {
+    LinearLayout page(String title) { return page(title,false); }
+    LinearLayout canvasPage(String title) { return page(title,true); }
+    private LinearLayout page(String title, boolean canvas) {
         colors();
         pendingSpeech=null;
         if (speech != null) speech.stop();
@@ -222,14 +225,20 @@ public final class MainActivity extends Activity {
         settings.setTextSize(16);
         settings.setContentDescription(t("Language and settings","भाषा आणि सेटिंग्ज","भाषा और सेटिंग्स"));
         bar.addView(settings,WRAP_CONTENT,WRAP_CONTENT);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(bg);
-        scroll.setFillViewport(true);
-        root.addView(scroll,new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
         LinearLayout body = box(false);
         int margin = Math.max(dp(15),(getResources().getDisplayMetrics().widthPixels-dp(680))/2);
-        body.setPadding(margin,dp(20),margin,dp(32));
-        scroll.addView(body,MATCH_PARENT,WRAP_CONTENT);
+        if (canvas) {
+            body.setBackgroundColor(bg);
+            body.setPadding(dp(10),dp(8),dp(10),dp(8));
+            root.addView(body,new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
+        } else {
+            ScrollView scroll = new ScrollView(this);
+            scroll.setBackgroundColor(bg);
+            scroll.setFillViewport(true);
+            root.addView(scroll,new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
+            body.setPadding(margin,dp(16),margin,dp(32));
+            scroll.addView(body,MATCH_PARENT,WRAP_CONTENT);
+        }
         TextView h = label(title,26,ink,true);
         add(body,h,0);
         if (loggedIn()) {
@@ -239,8 +248,8 @@ public final class MainActivity extends Activity {
             root.addView(nav,MATCH_PARENT,WRAP_CONTENT);
             String people = t("Members","सदस्य","सदस्य");
             navButton(nav,t("Home","घर","होम"),screens.size()==1,this::home);
-            navButton(nav,people,title.equals(people),() -> tab(members::show));
-            selectedButton = navButton(nav,"",title.equals(t("Selected members","निवडलेले सदस्य","चुने हुए सदस्य")),
+            navButton(nav,people,title.equals(people),() -> tab(members.directory("",false)));
+            selectedButton = navButton(nav,"",title.equals(members.listTitle()),
                     () -> tab(members::review));
             navButton(nav,t("More","अधिक","और"),title.equals(t("Settings","सेटिंग्ज","सेटिंग्स")),() -> tab(this::settings));
             updateCount();
@@ -263,9 +272,14 @@ public final class MainActivity extends Activity {
         screens.clear();
         push(this::dashboard);
     }
-    void showMembers() { push(members::show); }
+    void showMembers() { push(members.directory("",false)); }
     void showCampaigns() { push(campaigns::show); }
-    void showGroups() { push(this::groupsPage); }
+    void showGroups() { push(groupManager::show); }
+    void showList() { push(members::review); }
+    void addToGroup(LinkedHashMap<String,JSONObject> people) { groupManager.add(people); }
+    void pickGroup(String name,Set<String> initial,Consumer<Set<String>> save) {
+        members.pickGroup(name,initial,save);
+    }
     void showWhatsApp() { push(account::whatsApp); }
 
     private Button navButton(LinearLayout parent,String name,boolean active,Runnable action) {
@@ -320,12 +334,12 @@ public final class MainActivity extends Activity {
         LinearLayout p=page(t("Namaste","नमस्कार","नमस्ते")+"  🙏");
         LinearLayout search=row(p);
         String hint=t("Search members…","सदस्य शोधा…","सदस्य खोजें…");
-        Button find=secondary(search,"🔍  "+hint,() -> push(() -> members.search("",true)));
+        Button find=secondary(search,"🔍  "+hint,() -> push(members.directory("",true)));
         find.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         find.setTextColor(mutedColor);
         find.setBackground(rounded(surface,15));
         find.setContentDescription(hint);
-        Button voice=button(search,"🎙️",() -> listen(query -> push(() -> members.search(query,false))));
+        Button voice=button(search,"🎙️",() -> listen(query -> push(members.directory(query,false))));
         voice.setContentDescription(t("Voice search","बोलून शोधा","बोलकर खोजें"));
         voice.setTextSize(24);
         LinearLayout.LayoutParams voiceSize=new LinearLayout.LayoutParams(dp(60),dp(56));
@@ -333,29 +347,13 @@ public final class MainActivity extends Activity {
         voice.setLayoutParams(voiceSize);
         LinearLayout top=row(p);
         tile(top,"👥",t("Members","सदस्य","सदस्य"),0xffdcecff,0xff233f5c,this::showMembers);
-        tile(top,"❤️",t("Favourites","आवडते","पसंदीदा"),0xffffe4e6,0xff512f40,() -> push(members::favorites));
+        tile(top,"❤️",t("Favourites","आवडते","पसंदीदा"),0xffffe4e6,0xff512f40,() -> push(members.favorites()));
         LinearLayout lower=row(p);
         tile(lower,"📋",t("My Groups","माझे गट","मेरे समूह"),0xffffedcb,0xff503f28,this::showGroups);
         tile(lower,"📢",t("Campaign","मोहीम","अभियान"),0xffc8f2e1,0xff164c41,this::showCampaigns);
         heading(p,t("Recently viewed","अलीकडे पाहिलेले","हाल ही में देखे गए"));
         if (recent.isEmpty()) muted(p,t("Members you open will appear here.","तुम्ही पाहिलेले सदस्य येथे दिसतील.","आपके देखे गए सदस्य यहाँ दिखेंगे।"));
-        for (JSONObject person:recent) {
-            String id=person.optString("registrationId");
-            LinearLayout c=card(p);
-            TextView name=text(c,"👤  "+person.optString("name"));
-            name.setTypeface(Typeface.DEFAULT_BOLD);
-            muted(c,person.optString("taluka",person.optString("district")));
-            LinearLayout actions=row(c);
-            secondary(actions,t("Family","कुटुंब","परिवार"),() -> members.family(person));
-            Button choose=button(actions,"",() -> {});
-            Runnable refresh=() -> choose.setText(selected.containsKey(id)?t("✓ Selected","✓ निवडले","✓ चुना"):t("Select","निवडा","चुनें"));
-            refresh.run();
-            choose.setOnClickListener(v -> {
-                if (selected.remove(id)==null) selected.put(id,person);
-                refresh.run();
-                updateCount();
-            });
-        }
+        for (JSONObject person:recent) members.recent(p,person);
     }
 
     boolean loggedIn() { return !key.isEmpty(); }
@@ -364,6 +362,7 @@ public final class MainActivity extends Activity {
         key=id;
         displayName=name;
         members=new Members(this);
+        groupManager=new Groups(this);
         campaigns=new Campaigns(this);
         lists=getSharedPreferences("lists-"+Uri.encode(id),MODE_PRIVATE);
         favorites.clear();
@@ -384,55 +383,44 @@ public final class MainActivity extends Activity {
         edit.apply();
     }
 
-    private void groupsPage() {
-        LinearLayout p=page(t("Saved groups","जतन केलेले गट","सहेजे गए समूह"));
-        muted(p,t("Groups are saved on this phone. Loading a group replaces your selection.",
-                "गट या फोनवर जतन होतात. गट उघडल्यावर सध्याची निवड बदलेल.",
-                "समूह इस फोन पर रहते हैं। समूह खोलने पर मौजूदा चयन बदलेगा।"));
-        if (!selected.isEmpty()) {
-            LinearLayout c=card(p);
-            heading(c,t("Selected","निवडले","चुने गए")+" · "+selected.size());
-            EditText name=input(c,t("Group name","गटाचे नाव","समूह का नाम"));
-            String save=t("Save group","गट जतन करा","समूह सहेजें");
-            button(c,save,() -> {
-                String value=name.getText().toString().trim();
-                if (value.isEmpty()) {name.setError(name.getHint()); return;}
-                Runnable persist=() -> {
-                    groups.put(value,new LinkedHashSet<>(selected.keySet()));
-                    saveLists();
-                    toast(t("Group saved","गट जतन केला","समूह सहेजा गया"));
-                    groupsPage();
-                };
-                if (groups.containsKey(value)) confirm(t("Replace group?","गट बदलायचा?","समूह बदलें?"),value,persist);
-                else persist.run();
-            });
-        } else button(p,t("Choose members","सदस्य निवडा","सदस्य चुनें"),this::showMembers);
-        groups.forEach((name,ids) -> {
-            LinearLayout c=card(p);
-            heading(c,name+" · "+ids.size());
-            Runnable load=() -> get("/api/campaigns/audience-preview",data -> {
-                if (!c.isAttachedToWindow()) return;
-                LinkedHashMap<String,JSONObject> found=new LinkedHashMap<>();
-                JSONArray rows=data.optJSONArray("recipients");
-                for (int i=0; rows!=null && i<rows.length(); i++) {
-                    JSONObject item=rows.optJSONObject(i);
-                    if (item==null) continue;
-                    String id=item.optString("registrationId");
-                    if (ids.contains(id)) found.put(id,item);
-                }
-                if (found.size()!=ids.size()) toast(t("Available members","उपलब्ध सदस्य","उपलब्ध सदस्य")+" "+found.size()+"/"+ids.size());
-                if (found.isEmpty()) return;
-                selected.clear();
-                selected.putAll(found);
-                push(members::review);
-            },this::toast);
-            button(c,t("Use group","गट वापरा","समूह चुनें"),() -> {
-                if (selected.isEmpty()) load.run();
-                else confirm(t("Replace selected members?","निवडलेले सदस्य बदलायचे?","चुने गए सदस्य बदलें?"),name,load);
-            });
-            String remove=t("Delete group","गट हटवा","समूह हटाएँ");
-            secondary(c,remove,() -> confirm(remove+"?",name,() -> { groups.remove(name); saveLists(); groupsPage(); }));
-        });
+    void line(LinearLayout parent) {
+        View rule=new View(this);
+        rule.setBackgroundColor(dark ? 0xff355054 : 0xffdce6e4);
+        parent.addView(rule,MATCH_PARENT,dp(1));
+    }
+
+    Button link(LinearLayout p,String title,Runnable action) {
+        Button b=makeButton(title,action,false);
+        b.setTextSize(16+size);
+        b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(tint),null,rounded(Color.WHITE,10)));
+        b.setPadding(dp(2),dp(4),dp(2),dp(4));
+        b.setMinHeight(dp(48));
+        b.setMinimumHeight(dp(48));
+        add(p,b,0);
+        return b;
+    }
+
+    void membershipStyle(Button button, boolean active) {
+        GradientDrawable shape=rounded(active?0xff00684f:surface,12);
+        if(!active) shape.setStroke(dp(1),dark?0xff53716e:0xffa7c9be);
+        button.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x300ea572),shape,null));
+        button.setTextColor(active?Color.WHITE:accent);
+        button.setTextSize(16+size);
+        button.setPadding(dp(4),dp(6),dp(4),dp(6));
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
+    }
+
+    // A group edit has its own destination. Keep Save visible instead of the tab bar.
+    LinearLayout pickerFooter() {
+        root.removeViewAt(root.getChildCount()-1);
+        selectedButton=null;
+        LinearLayout footer=box(false);
+        footer.setBackgroundColor(surface);
+        footer.setPadding(dp(16),0,dp(16),dp(10));
+        root.addView(footer,MATCH_PARENT,WRAP_CONTENT);
+        line(footer);
+        return footer;
     }
 
     private void settings() {
