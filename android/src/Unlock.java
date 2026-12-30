@@ -128,8 +128,7 @@ final class Unlock {
         BiometricPrompt prompt = new BiometricPrompt.Builder(a)
                 .setTitle(enrolling ? a.t("Enable biometric unlock", "बायोमेट्रिक सुरू करा", "बायोमेट्रिक चालू करें")
                         : a.t("Unlock MeraSamaj list", "MeraSamaj list उघडा", "MeraSamaj list खोलें"))
-                .setNegativeButton(enrolling ? a.t("Cancel", "रद्द करा", "रद्द करें")
-                                : a.t("Sign in instead", "इतर मार्गाने लॉग इन करा", "दूसरे तरीके से लॉग इन करें"),
+                .setNegativeButton(a.t("Cancel", "रद्द करा", "रद्द करें"),
                         a.getMainExecutor(), (dialog, which) -> fallback.run())
                 .build();
         prompt.authenticate(new BiometricPrompt.CryptoObject(cipher), request, a.getMainExecutor(),

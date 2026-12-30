@@ -8,7 +8,7 @@ $keys = "$env:USERPROFILE/.android/merasamaj-list"
 $store = "$keys/release.p12"
 $out = Join-Path (Split-Path $PSScriptRoot) 'output/android'
 $work = Join-Path $out ([guid]::NewGuid().ToString())
-$apk = "$out/MeraSamaj-list-2.0.apk"
+$apk = "$out/MeraSamaj-list-2.1.2.apk"
 function Invoke-BuildTool($tool) {
     & $tool @args
     if ($LASTEXITCODE -ne 0) { throw "$tool failed with exit code $LASTEXITCODE" }

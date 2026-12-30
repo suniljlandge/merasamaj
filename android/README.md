@@ -1,11 +1,43 @@
 # MeraSamaj list
 
-Version 2.0 is a native Android client for Android 8.0 and newer. Java views
+Version 2.1.2 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.0.apk` over version 1 and sign in again.
+`output/android/MeraSamaj-list-2.1.2.apk` over the previous version.
 Native interface updates require a new APK.
+
+## Device approval
+
+Deploy the matching backend, templates and static assets before distributing
+the APK. The server creates the device collections and indexes when MongoDB
+initializes. Restrict database and backup access because enrollment records
+contain secret keys. Serve the application over HTTPS.
+
+1. Choose the city on the household registration and enter the primary
+   member's mobile or a family member's contact number. Tap Request approval.
+   The Call for approval footer opens the phone dialer from registration or the waiting
+   screen. The caller confirms the call, even if one-tap member calls are on.
+2. A city admin opens User Management → Campaigner device approvals.
+   A super admin can also manage all cities in the Super Admin dashboard.
+   Verify the person's identity in person or by calling the registered number
+   independently. Match the six digits shown on the phone before approving.
+   The code is for comparison only. No OTP is sent. Requests expire in 48 hours.
+3. Tap Check approval on the phone. Subsequent launches sign in directly
+   unless biometric unlock is enabled or the user signed out.
+
+One mobile number has one approved installation and one active session.
+People sharing a number share this identity. Approval of a new phone
+replaces the old one. Revoke ends access on the next server request.
+Rejecting a pending request leaves the current phone active. The server
+rechecks membership and city status when processing protected requests.
+Previously displayed information is not remotely erased.
+
+Signing out keeps approval but requires tapping Sign in to return.
+For a lost phone, revoke it in the admin dashboard. Forgetting the device,
+clearing app data or reinstalling requires fresh approval. Registered
+campaigners use the Android approval flow. Enrolled numbers cannot use
+the old OTP or WhatsApp login paths. Staff still sign in with passwords.
 
 ## Using the app
 
@@ -26,8 +58,8 @@ Call opens the dialer by default. More → Enable one-tap calls asks for the
 Phone permission. Once enabled, Call now immediately places the call.
 Favourite and group identifiers stay in app-private preferences on this
 phone per account. Recently viewed members and selections last for the
-session. Biometric unlock protects a saved server session using Android
-Keystore. Sign-out removes that session.
+session. Android Keystore protects the device key and optional biometric
+unlock. Sign-out removes the session.
 
 Deploy the accompanying samaj/app.py changes for staff campaign history
 and accurate per-member reports for new linked WhatsApp sends. Existing

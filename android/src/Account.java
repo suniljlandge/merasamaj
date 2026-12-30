@@ -1,7 +1,9 @@
 package dev.merasamaj.list;
 
 import android.app.AlertDialog;
-import android.text.InputFilter;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.text.InputType;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -17,9 +19,18 @@ import static dev.merasamaj.list.MainActivity.json;
 
 /** Native sign-in and optional WhatsApp device linking. No credentials are stored here. */
 final class Account {
+    private static final String APPROVAL_PHONE = "+91 72493 33373";
     private final MainActivity a;
 
-    Account(MainActivity activity) { a = activity; }
+    private final DeviceLogin device;
+
+    Account(MainActivity activity) {
+        a = activity;
+        device = new DeviceLogin(activity);
+    }
+
+    void forget() { device.forget(); }
+    boolean hasDevice() { return device.saved(); }
 
     private String t(String en, String mr, String hi) { return a.t(en, mr, hi); }
 
@@ -33,7 +44,14 @@ final class Account {
     }
 
     private String mobile(EditText phone) {
-        String digits = phone.getText().toString().replaceAll("[\\s()+-]", "");
+        StringBuilder number = new StringBuilder();
+        for (int i = 0; i < phone.length(); i++) {
+            char value = phone.getText().charAt(i);
+            int digit = Character.digit(value, 10);
+            if (digit >= 0) number.append(digit);
+            else if (" ()-+".indexOf(value) < 0) number.append(value);
+        }
+        String digits = number.toString();
         if (digits.length() == 12 && digits.startsWith("91")) digits = digits.substring(2);
         if (digits.matches("[6-9][0-9]{9}")) return digits;
         phone.setError(t("Check the 10-digit number", "१० अंकी क्रमांक तपासा", "10 अंकों का नंबर जाँचें"));
@@ -42,6 +60,14 @@ final class Account {
     }
 
     private void submit(LinearLayout card, String path, JSONObject body, Consumer<JSONObject> done) {
+        submit(card, (ok, fail) -> a.post(path, body, ok, fail), done);
+    }
+
+    private interface Request {
+        void start(Consumer<JSONObject> ok, Consumer<String> fail);
+    }
+
+    private void submit(LinearLayout card, Request request, Consumer<JSONObject> done) {
         TextView status = a.muted(card, t("Please wait…", "कृपया थांबा…", "कृपया प्रतीक्षा करें…"));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         ArrayList<View> controls = new ArrayList<>();
@@ -56,7 +82,7 @@ final class Account {
             card.removeView(status);
             for (View child : controls) child.setEnabled(true);
         };
-        a.post(path, body, result -> {
+        request.start(result -> {
             if (!card.isAttachedToWindow()) return;
             ready.run();
             done.accept(result);
@@ -67,27 +93,110 @@ final class Account {
         });
     }
 
+    void autoLogin() {
+        if (device.saved()) savedPhone(true);
+        else login();
+    }
+
     void login() {
-        LinearLayout card = a.card(a.page(loginTitle()));
-        a.heading(card, t("Sign in by mobile", "मोबाईलवरून लॉगिन", "मोबाइल से लॉगिन"));
+        if (device.saved()) { savedPhone(false); return; }
+        LinearLayout page = a.page(loginTitle());
+        LinearLayout card = a.card(page);
+        a.heading(card, t("Register this phone", "हा फोन नोंदवा", "यह फ़ोन रजिस्टर करें"));
+        a.muted(card, t("Use the mobile number and city in your family record. An admin approves this phone once.",
+                "कुटुंबाच्या नोंदीतील मोबाईल क्रमांक आणि शहर निवडा. प्रशासक या फोनला एकदा मंजुरी देईल.",
+                "परिवार के रिकॉर्ड वाला मोबाइल नंबर और शहर चुनें। इस फ़ोन पर एक बार एडमिन की मंज़ूरी लगेगी।"));
         String choose = t("Choose your city", "तुमचे शहर निवडा", "अपना शहर चुनें");
         Button city = a.secondary(card, choose, () -> {});
         EditText phone = numberField(card);
-        a.button(card, t("Send OTP", "ओटीपी पाठवा", "ओटीपी भेजें"), () -> {
+        Button send = a.button(card, t("Request approval", "मंजुरी मागा", "मंज़ूरी माँगें"), () -> {
             String number = mobile(phone);
             if (number == null) return;
             if (city.getTag() == null) { if (city.isEnabled()) city.performClick(); return; }
-            JSONObject payload = json("mobileNumber", number, "cityId", city.getTag());
-            submit(card, "/api/public/request-otp", payload, result -> verify(number, payload, result));
+            String cityId = city.getTag().toString();
+            submit(card, (ok, fail) -> device.register(number, cityId, ok, fail), result -> savedPhone(false));
         });
-        a.secondary(card, t("Use a password", "पासवर्ड वापरा", "पासवर्ड से लॉगिन"), this::password);
-        a.secondary(card, t("Sign in with WhatsApp", "WhatsApp ने लॉगिन", "WhatsApp से लॉगिन"), () -> {
-            String number = mobile(phone);
-            if (number == null) return;
-            if (city.getTag() == null) { if (city.isEnabled()) city.performClick(); return; }
-            link(card, number, city.getTag().toString());
-        });
+        doneKey(phone, send);
+        staffLogin(card);
+        approvalFooter(page);
         loadCities(city, choose);
+    }
+
+    private void approvalFooter(LinearLayout page) {
+        // Use spare space above the footer. On short screens it scrolls with the form.
+        page.addView(new android.widget.Space(a), new LinearLayout.LayoutParams(0, 0, 1));
+        LinearLayout footer = a.card(page);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout details = new LinearLayout(a);
+        details.setOrientation(LinearLayout.VERTICAL);
+        footer.addView(details, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        String label = t("Call for approval", "मंजुरीसाठी कॉल करा", "मंज़ूरी के लिए कॉल करें");
+        a.muted(details, label);
+        a.text(details, APPROVAL_PHONE).setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        Button call = a.button(footer, t("Call", "कॉल", "कॉल"), () -> {
+            Uri number = Uri.fromParts("tel", APPROVAL_PHONE.replace(" ", ""), null);
+            try {
+                a.startActivity(new Intent(Intent.ACTION_DIAL, number));
+            } catch (ActivityNotFoundException | SecurityException ex) {
+                a.toast(label + " · " + APPROVAL_PHONE);
+            }
+        });
+        call.setContentDescription(label + " " + APPROVAL_PHONE);
+        call.setMinWidth(a.dp(84));
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) call.getLayoutParams();
+        params.width = LinearLayout.LayoutParams.WRAP_CONTENT;
+        params.weight = 0;
+        call.setLayoutParams(params);
+    }
+
+    private void staffLogin(LinearLayout card) {
+        a.secondary(card, t("Staff sign in", "कर्मचारी लॉगिन", "कर्मचारी लॉगिन"), this::password);
+    }
+
+    private void savedPhone(boolean automatic) {
+        LinearLayout page = a.page(loginTitle());
+        LinearLayout card = a.card(page);
+        String code = device.code();
+        String pending = t("Waiting for admin approval", "प्रशासकाच्या मंजुरीची प्रतीक्षा", "एडमिन की मंज़ूरी का इंतज़ार है");
+        TextView title = a.heading(card, code.isEmpty() ? t("Welcome back", "पुन्हा स्वागत", "फिर से स्वागत है") : pending);
+        if (!code.isEmpty()) {
+            a.muted(card, t("Show this code to your admin to verify this phone.",
+                    "हा फोन पडताळण्यासाठी हा कोड प्रशासकाला दाखवा.",
+                    "इस फ़ोन की पुष्टि के लिए यह कोड एडमिन को दिखाएँ।"));
+            a.heading(card, code).setTextIsSelectable(true);
+        }
+        Button check = a.button(card, code.isEmpty() ? t("Sign in", "लॉगिन करा", "लॉगिन करें") :
+                t("Check approval", "मंजुरी तपासा", "मंज़ूरी जाँचें"), () -> {});
+        check.setOnClickListener(v -> submit(card, device::check, result -> {
+            if (result.optJSONObject("account") != null) { publicAccount(result); return; }
+            switch (result.optString("status")) {
+                case "pending":
+                    title.setText(pending);
+                    a.toast(pending);
+                    break;
+                case "rejected":
+                case "revoked":
+                    forget();
+                    login();
+                    a.toast(t("Access denied or revoked. Ask your admin before requesting again.",
+                            "मंजुरी मिळाली नाही किंवा रद्द झाली. पुन्हा विनंती करण्याआधी प्रशासकाशी संपर्क करा.",
+                            "मंज़ूरी नहीं मिली या रद्द हुई। दोबारा अनुरोध से पहले एडमिन से संपर्क करें।"));
+                    break;
+                default:
+                    a.toast(t("Check again later.", "नंतर पुन्हा तपासा.", "बाद में फिर जाँचें।"));
+            }
+        }));
+        String change = code.isEmpty() ? t("Forget this device", "हा फोन विसरा", "यह फ़ोन हटाएँ") :
+                t("Change number or city", "क्रमांक किंवा शहर बदला", "नंबर या शहर बदलें");
+        a.secondary(card, change, () -> a.confirm(change + "?",
+                t("This removes the sign-in key from this phone. You will need a new approval.",
+                  "या फोनवरील लॉगिन की हटवली जाईल. पुन्हा मंजुरी लागेल.",
+                  "इस फ़ोन की लॉगिन कुंजी हट जाएगी। दोबारा मंज़ूरी लेनी होगी।"),
+                () -> { forget(); login(); }));
+        staffLogin(card);
+        if (!code.isEmpty()) approvalFooter(page);
+        if (automatic) check.performClick();
     }
 
     private void loadCities(Button city, String choose) {
@@ -121,38 +230,6 @@ final class Account {
         }, retry);
     }
 
-    private void verify(String number, JSONObject payload, JSONObject result) {
-        LinearLayout card = a.card(a.page(loginTitle()));
-        a.heading(card, t("Enter the OTP sent to ", "या क्रमांकावरील ओटीपी भरा · ", "इस नंबर पर आया ओटीपी डालें · ") + number);
-        EditText code = a.input(card, t("OTP", "ओटीपी", "ओटीपी"));
-        code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
-        code.setAutofillHints("smsOTPCode");
-        Button verify = a.button(card, t("Verify and sign in", "तपासून लॉगिन करा", "पुष्टि करके लॉगिन करें"), () -> {
-            String otp = code.getText().toString().trim();
-            if (otp.isEmpty()) { code.requestFocus(); return; }
-            submit(card, "/api/public/verify-otp", json("mobileNumber", number, "otp", otp), this::publicAccount);
-        });
-        doneKey(code, verify);
-        Button resend = a.secondary(card, "", () -> {});
-        resend.setOnClickListener(v -> submit(card, "/api/public/resend-otp", payload, response -> {
-            code.setText("");
-            a.toast(t("OTP sent again", "ओटीपी पुन्हा पाठवला", "ओटीपी फिर भेजा गया"));
-            cooldown(resend, response.optInt("resendAvailableInSeconds", 30));
-        }));
-        cooldown(resend, result.optInt("resendAvailableInSeconds", 30));
-        a.secondary(card, t("Change number", "क्रमांक बदला", "नंबर बदलें"), this::login);
-    }
-
-    private void cooldown(Button resend, int seconds) {
-        String label = t("Resend OTP", "ओटीपी पुन्हा पाठवा", "ओटीपी फिर भेजें");
-        resend.setText(seconds > 0 ? label + " (" + seconds + ")" : label);
-        resend.setEnabled(seconds <= 0);
-        if (seconds > 0) resend.postDelayed(() -> {
-            if (resend.isAttachedToWindow()) cooldown(resend, seconds - 1);
-        }, 1000);
-    }
-
     private void doneKey(EditText input, Button button) {
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         input.setOnEditorActionListener((v, action, event) -> {
@@ -181,7 +258,7 @@ final class Account {
             });
         });
         doneKey(secret, signIn);
-        a.secondary(card, t("Use a mobile number", "मोबाईल क्रमांक वापरा", "मोबाइल नंबर से लॉगिन"), this::login);
+        a.secondary(card, t("Member sign in", "सदस्य लॉगिन", "सदस्य लॉगिन"), this::login);
     }
 
     private void publicAccount(JSONObject result) {
@@ -223,7 +300,7 @@ final class Account {
                 EditText phone = numberField(card);
                 a.button(card, t("Get pairing code", "जोडणी कोड मिळवा", "पेयरिंग कोड पाएँ"), () -> {
                     String number = mobile(phone);
-                    if (number != null) link(card, number, null);
+                    if (number != null) link(card, number);
                 });
             } else {
                 status.setText("unavailable".equals(state) ? t("Service unavailable", "सेवा उपलब्ध नाही", "सेवा उपलब्ध नहीं है")
@@ -241,18 +318,15 @@ final class Account {
         a.secondary(card, t("Check again", "पुन्हा तपासा", "फिर जाँचें"), this::whatsApp);
     }
 
-    private void link(LinearLayout card, String number, String cityId) {
-        boolean login = cityId != null;
+    private void link(LinearLayout card, String number) {
         a.confirm(t("Link WhatsApp?", "WhatsApp जोडायचे?", "WhatsApp जोड़ें?"),
                 t("Use only your own number. The server can send messages, access chats and back up contacts, groups and profile photos. Signing out does not unlink WhatsApp.",
                   "फक्त स्वतःचा क्रमांक वापरा. सर्व्हर संदेश पाठवू शकतो, चॅट पाहू शकतो आणि संपर्क, गट व प्रोफाइल फोटोचा बॅकअप घेऊ शकतो. लॉगआउट केल्यावरही जोडणी कायम राहते.",
                   "सिर्फ अपना नंबर इस्तेमाल करें। सर्वर संदेश भेज सकता है, चैट देख सकता है और संपर्क, समूह व प्रोफ़ाइल फ़ोटो का बैकअप ले सकता है। लॉगआउट करने पर भी WhatsApp जुड़ा रहेगा।"),
-                () -> submit(card, login ? "/api/public/whatsapp-login/start" : "/api/wa-web/connect",
-                        login ? json("mobileNumber", number, "cityId", cityId) : json("phoneNumber", number),
-                        result -> pairing(result, login)));
+                () -> submit(card, "/api/wa-web/connect", json("phoneNumber", number), this::pairing));
     }
 
-    private void pairing(JSONObject response, boolean login) {
+    private void pairing(JSONObject response) {
         LinearLayout card = a.card(a.page("WhatsApp"));
         String code = response.optString("pairingCode", "");
         if (!code.isEmpty() && !"null".equals(code)) {
@@ -262,25 +336,22 @@ final class Account {
                     "WhatsApp में लिंक किए गए डिवाइस → डिवाइस लिंक करें → फ़ोन नंबर से लिंक करें चुनें। यह कोड डालकर वापस आएँ। कोड साझा न करें।"));
         }
         TextView status = a.muted(card, t("Waiting for WhatsApp…", "WhatsApp ची प्रतीक्षा…", "WhatsApp की प्रतीक्षा…"));
-        Runnable cancel = login ? this::login : this::whatsApp;
-        a.secondary(card, t("Go back", "मागे जा", "वापस जाएँ"), cancel);
-        String path = login ? "/api/public/whatsapp-login/status/" + response.optString("sessionId") : "/api/wa-web/status";
-        poll(status, path, login, 60);
+        a.secondary(card, t("Go back", "मागे जा", "वापस जाएँ"), this::whatsApp);
+        poll(status, 60);
     }
 
-    private void poll(TextView status, String path, boolean login, int attempts) {
+    private void poll(TextView status, int attempts) {
         if (attempts == 0) {
             status.setText(t("Check the link and try again", "जोडणी तपासून पुन्हा प्रयत्न करा", "कनेक्शन जाँचकर फिर प्रयास करें"));
             return;
         }
         status.postDelayed(() -> {
             if (!status.isAttachedToWindow()) return;
-            a.get(path, result -> {
+            a.get("/api/wa-web/status", result -> {
                 if (!status.isAttachedToWindow()) return;
                 String state = result.optString("status");
-                if (login && "verified".equals(state)) publicAccount(result);
-                else if (!login && "connected".equals(state)) whatsApp();
-                else poll(status, path, login, attempts - 1);
+                if ("connected".equals(state)) whatsApp();
+                else poll(status, attempts - 1);
             }, status::setText);
         }, 3500);
     }

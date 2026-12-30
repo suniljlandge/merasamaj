@@ -61,21 +61,36 @@ public final class MainActivity extends Activity {
     private void start() {
         screens.clear();
         push(() -> {
-            if (!unlock.enabled()) { account.login(); return; }
+            if (!unlock.enabled()) {
+                if (prefs.getBoolean("signedOut",false)) account.login();
+                else account.autoLogin();
+                return;
+            }
             LinearLayout p = page(t("Welcome back", "पुन्हा स्वागत", "फिर से स्वागत है"));
             button(p, t("Unlock with biometrics","बायोमेट्रिकने उघडा","बायोमेट्रिक से खोलें"), () ->
                 unlock.unlock(raw -> {
                     try {
                         JSONObject session = new JSONObject(raw);
                         String id = session.getString("id");
+                        if (id.startsWith("public:")) {
+                            // A saved 2.0 OTP session is not an approved device.
+                            if (!account.hasDevice()) { expired(); return; }
+                            account.autoLogin();
+                            return;
+                        }
                         api.restore(session.getString("cookie"));
                         get("/api/campaigns/templates", result -> signedIn(id, session.optString("name")), err -> {
                             if (err.contains("Campaigner access") || err.equals("Sign in again")) expired();
                             else toast(err);
                         });
                     } catch (JSONException ex) { expired(); }
-                }, this::logout));
-            secondary(p, t("Use another sign-in method","दुसरी पद्धत वापरा","दूसरा तरीका चुनें"), this::logout);
+                }, () -> {}));
+            String reset=t("Reset sign-in","लॉगिन रीसेट करा","लॉगिन रीसेट करें");
+            secondary(p,reset,() -> confirm(reset,
+                    t("Remove the saved sign-in key? Members will need a new device approval.",
+                      "जतन केलेली की काढायची? सदस्यांना पुन्हा मंजुरी लागेल.",
+                      "सहेजी गई कुंजी हटाएँ? सदस्यों को फिर से मंज़ूरी चाहिए।"),
+                    () -> { account.forget(); logout(); }));
         });
     }
 
@@ -345,6 +360,7 @@ public final class MainActivity extends Activity {
 
     boolean loggedIn() { return !key.isEmpty(); }
     void signedIn(String id,String name) {
+        prefs.edit().putBoolean("signedOut",id.startsWith("staff:")).apply();
         key=id;
         displayName=name;
         members=new Members(this);
@@ -513,6 +529,7 @@ public final class MainActivity extends Activity {
         toast(t("Please sign in again","पुन्हा लॉगिन करा","फिर से लॉगिन करें"));
     }
     private void resetSession() {
+        prefs.edit().putBoolean("signedOut",true).apply();
         unlock.clear();
         api.close();
         api=new Api(this);
