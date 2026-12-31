@@ -8,7 +8,8 @@ $keys = "$env:USERPROFILE/.android/merasamaj-list"
 $store = "$keys/release.p12"
 $out = Join-Path (Split-Path $PSScriptRoot) 'output/android'
 $work = Join-Path $out ([guid]::NewGuid().ToString())
-$apk = "$out/MeraSamaj-list-2.2.apk"
+$version = ([xml](Get-Content "$PSScriptRoot/AndroidManifest.xml" -Raw)).manifest.versionName
+$apk = "$out/MeraSamaj-list-$version.apk"
 function Invoke-BuildTool($tool) {
     & $tool @args
     if ($LASTEXITCODE -ne 0) { throw "$tool failed with exit code $LASTEXITCODE" }
@@ -35,6 +36,9 @@ try {
     $signer = "$tools/lib/apksigner.jar"
     Invoke-BuildTool "$jdk/bin/java.exe" -jar $signer sign --ks $store --ks-pass env:MS_LIST_SIGN_PASS --out $apk "$work/aligned.apk"
     Invoke-BuildTool "$jdk/bin/java.exe" -jar $signer verify --verbose --print-certs $apk
+    $downloads = Join-Path (Split-Path $PSScriptRoot) 'samaj/downloads'
+    New-Item -ItemType Directory -Force $downloads | Out-Null
+    Copy-Item -LiteralPath $apk -Destination "$downloads/MeraSamaj-list.apk"
     Get-FileHash $apk
 } finally {
     Remove-Item Env:MS_LIST_SIGN_PASS -ErrorAction SilentlyContinue

@@ -1,10 +1,10 @@
 # MeraSamaj list
 
-Version 2.2 is a native Android client for Android 8.0 and newer. Java views
+Version 2.3 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.2.apk` over the previous version.
+`output/android/MeraSamaj-list-2.3.apk` over the previous version.
 Native interface updates require a new APK.
 
 ## Device approval
@@ -43,7 +43,7 @@ the old OTP or WhatsApp login paths. Staff still sign in with passwords.
 
 Use the top language button for English, Marathi or Hindi. Tap the search
 bar to type a name, city or number, or use the microphone. Phone search
-accepts a full number or its last four digits. Tap Family to see the
+accepts a full number or its last four digits. Tap the speaker to hear the member’s name, address and location. Tap Family to see the
 connected tree. Drag to move, pinch or tap + and − to zoom, and tap Fit
 to see the whole tree. Tap a name for details or to listen.
 
@@ -86,8 +86,10 @@ From the project root run:
     ./android/build.ps1
 
 The script compiles the app with the Android SDK, aligns and signs it, then
-verifies the APK. Share only the APK under output/android. No Gradle or
-additional packages are needed.
+verifies the APK. It copies the verified release into
+`samaj/downloads/MeraSamaj-list.apk`. Include that file with the Flask
+deployment. The public **Download Android App** link on `/login` serves
+it at `/download/android`. The web server does not build the Android app.
 
 ## Signing and updates
 
@@ -100,8 +102,8 @@ the key, its password or the signing folder.
 
 Use -CreateSigningKey only for a new app identity. Existing installations
 require the original key and package name dev.merasamaj.list. Increment
-versionCode and versionName in AndroidManifest.xml and update the output
-filename in build.ps1 for a new release.
+versionCode and versionName in AndroidManifest.xml for a new release.
+The build script reads the version from that file.
 
 ## Smoke check
 

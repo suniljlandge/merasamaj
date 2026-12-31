@@ -21,6 +21,7 @@ from flask import (
     current_app,
     g,
     Response,
+    send_from_directory,
 )
 from flask_session import Session
 
@@ -1680,6 +1681,13 @@ def create_app(config=None, collection=None, correction_collection=None):
             headers={
                 "Content-Disposition": f'attachment; filename="{filename}"',
             },
+        )
+
+    @app.get("/download/android")
+    def download_android_app():
+        return send_from_directory(
+            "downloads", "MeraSamaj-list.apk", as_attachment=True,
+            mimetype="application/vnd.android.package-archive", max_age=0,
         )
 
     @app.route(
@@ -4318,6 +4326,7 @@ def create_app(config=None, collection=None, correction_collection=None):
         filters = {
             # Keep mobile searches in the POST body, out of URL access logs.
             "search": request.form.get("search", "").strip(),
+            "includeAddress": request.args.get("includeAddress") == "1",
             "districts": parse_csv_param("district", "districts"),
             "talukas": parse_csv_param("taluka", "talukas"),
             "surnameGroups": parse_csv_param("surnameGroup", "surnameGroups"),
@@ -4343,6 +4352,7 @@ def create_app(config=None, collection=None, correction_collection=None):
                 "surnameGroup": recipient.get("surnameGroup", ""),
                 "area": recipient.get("area", ""),
                 "membersCount": recipient.get("membersCount", 1),
+                **({"address": recipient["address"]} if "address" in recipient else {}),
             }
             for recipient in recipients
         ]

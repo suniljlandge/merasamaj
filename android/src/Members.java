@@ -32,7 +32,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 import java.util.TreeSet;
 
 final class Members {
-    private static final String AUDIENCE = "/api/campaigns/audience-preview";
+    static final String AUDIENCE = "/api/campaigns/audience-preview?includeAddress=1";
     private static final String[] FIELDS = {"district", "taluka", "surnameGroup", "area"};
     private static final int PAGE_SIZE = 10;
     private enum Mode { ALL, FAVORITES, SELECTED, GROUP }
@@ -87,6 +87,12 @@ final class Members {
     }
     private String id(JSONObject person) {
         return person.optString("registrationId", person.optString("_id"));
+    }
+
+    static String address(JSONObject person, int lang) {
+        JSONObject lines = person.optJSONObject("address");
+        if (lines == null) return "";
+        return lines.optString(lang == 0 ? "en" : "mr", "").trim();
     }
 
     private static String details(String... parts) {
@@ -411,7 +417,7 @@ final class Members {
             String location=details(person.optString("taluka"),person.optString("district"));
             a.line(parent);
             LinearLayout entry=a.box(false);
-            entry.setPadding(0,a.dp(10),0,a.dp(12));
+            entry.setPadding(0,a.dp(8),0,a.dp(7));
             parent.addView(entry,MATCH_PARENT,WRAP_CONTENT);
             LinearLayout identity=a.row(entry);
             LinearLayout info=a.box(false);
@@ -420,6 +426,11 @@ final class Members {
             title.setTypeface(Typeface.DEFAULT_BOLD);
             TextView detail=a.muted(info,details(location,person.optString("mobileMasked")));
             ((LinearLayout.LayoutParams)detail.getLayoutParams()).topMargin=a.dp(2);
+            String address=address(person,a.lang);
+            if (!address.isEmpty() && !address.equalsIgnoreCase(location)) {
+                TextView street=a.muted(entry,address);
+                ((LinearLayout.LayoutParams)street.getLayoutParams()).topMargin=a.dp(3);
+            }
             if (mode==Mode.GROUP) {
                 CheckBox check=new CheckBox(a);
                 check.setButtonTintList(android.content.res.ColorStateList.valueOf(a.accent));
@@ -443,7 +454,8 @@ final class Members {
                 remove.setContentDescription(remove.getText()+" "+fullName);
                 return;
             }
-            icon(identity,"🔊",t("Listen","ऐका","सुनें")+" "+fullName,() -> a.speak(details(fullName,location)));
+            icon(identity,"🔊",t("Listen","ऐका","सुनें")+" "+fullName,
+                    () -> a.speak(details(fullName,address,location)));
             Button star=icon(identity,"","",() -> {});
             Runnable updateStar=() -> {
                 boolean saved=a.favorites.contains(key);

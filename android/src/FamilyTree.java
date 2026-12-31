@@ -2,7 +2,6 @@ package dev.merasamaj.list;
 
 import android.app.AlertDialog;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.CornerPathEffect;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
@@ -91,6 +90,19 @@ final class FamilyTree {
             x = pos == null ? 0 : (float)pos.optDouble("x",0);
         }
 
+        String relationKey() {
+            int suffix=relation.indexOf('(');
+            return (suffix<0 ? relation : relation.substring(0,suffix)).trim().toLowerCase(Locale.ROOT);
+        }
+
+        int priority() {
+            if (head) return 0;
+            return switch (relationKey()) {
+                case "wife", "husband", "spouse", "daughter-in-law", "son-in-law" -> 2;
+                default -> 1;
+            };
+        }
+
         void details() {
             ScrollView scroll = new ScrollView(a);
             LinearLayout pane = a.box(false);
@@ -117,6 +129,37 @@ final class FamilyTree {
         }
     }
 
+    // Match FamilyMemberNode in templates/family-tree.html, including rule order.
+    private enum Palette {
+        HEAD(0xff0f766e,0xffccfbf1,0xffecfeff),
+        SON(0xff7499e7,0xffe7f0ff,0xfff8fbff),
+        MARRIED_DAUGHTER(0xfff59e0b,0xfffff0db,0xfffff7ed),
+        DAUGHTER(0xffffa5db,0xffffe6f4,0xfffff6fb),
+        ANCESTOR(0xff7c3aed,0xffede9fe,0xfff5f3ff),
+        DESCENDANT(0xff2563eb,0xffdbeafe,0xffeff6ff),
+        OTHER(0xff14b8a6,0xffffffff,0xfff8fafc);
+
+        final int border, start, end;
+        Palette(int border,int start,int end) {
+            this.border=border;
+            this.start=start;
+            this.end=end;
+        }
+
+        static Palette forPerson(Person p) {
+            if (p.head) return HEAD;
+            switch (p.relationKey()) {
+                case "son": case "grandson": case "brother":
+                    return SON;
+                case "daughter": case "granddaughter": case "sister": case "niece":
+                    return p.partner!=null || p.info.optBoolean("isMarried") ? MARRIED_DAUGHTER : DAUGHTER;
+                default:
+                    int generation=p.info.optInt("generationOffset",0);
+                    return generation<0 ? ANCESTOR : generation>1 ? DESCENDANT : OTHER;
+            }
+        }
+    }
+
     private final class Household {
         final LinearLayout card = a.box(false);
         final RectF bounds = new RectF();
@@ -129,24 +172,15 @@ final class FamilyTree {
             if (partner != null) partner.home = this;
             center = (partner == null ? primary.x : (primary.x + partner.x)/2) * a.dp(1);
             width = a.dp(partner != null ? 274 : primary.head ? 248 : 214);
-            boolean dark = Color.red(a.surface) < 128;
-            int edge = primary.head ? 0xff0f766e : 0xff56aba1;
-            int fill = primary.head ? 0xffccfbf1 : 0xfff4fbfb;
-            switch(primary.relation.toLowerCase(Locale.ROOT)) {
-                case "daughter": case "granddaughter": case "sister": case "niece":
-                    boolean married = partner != null || primary.info.optBoolean("isMarried");
-                    edge = married ? 0xffeea73f : 0xffdf87b9;
-                    fill = married ? 0xffffefdb : 0xffffe6f4;
-                    break;
-                case "son": case "grandson": case "brother":
-                    edge = 0xff7499e7; fill = 0xffe7f0ff; break;
-                default:
-                    if (primary.row < 0) { edge = 0xff9977dc; fill = 0xffede9fe; }
+            Palette palette=Palette.forPerson(primary);
+            GradientDrawable shape=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{palette.start,palette.end});
+            shape.setCornerRadius(a.dp(22));
+            shape.setStroke(a.dp(2),palette.border);
+            if (android.os.Build.VERSION.SDK_INT>=28) {
+                card.setOutlineSpotShadowColor(palette.border);
+                card.setOutlineAmbientShadowColor(palette.border);
             }
-            if (dark) fill = Color.rgb(Color.red(fill)/5,Color.green(fill)/5,Color.blue(fill)/4);
-            GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{fill,a.surface});
-            shape.setCornerRadius(a.dp(19));
-            shape.setStroke(a.dp(2),edge);
             card.setBackground(shape);
             card.setElevation(a.dp(3));
             card.setPadding(a.dp(10),a.dp(8),a.dp(10),a.dp(8));
@@ -154,7 +188,7 @@ final class FamilyTree {
             card.setPivotY(0);
             addName(primary);
             if (partner != null) {
-                TextView heart = a.label("♥",15,0xffe4476c,false);
+                TextView heart = a.label("♥",15,0xffe11d48,false);
                 heart.setGravity(Gravity.CENTER);
                 heart.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 card.addView(heart,MATCH_PARENT,WRAP_CONTENT);
@@ -166,14 +200,14 @@ final class FamilyTree {
             LinearLayout lines = a.box(false);
             lines.setGravity(Gravity.CENTER);
             lines.setMinimumHeight(a.dp(48));
-            TextView title = a.label(person.name,18,a.ink,true);
+            TextView title = a.label(person.name,18,0xff0f172a,true);
             title.setGravity(Gravity.CENTER);
             lines.addView(title);
             String subtitle = person.relation;
             if (person.info.optBoolean("isDeceased"))
                 subtitle = (subtitle.isEmpty() ? "" : subtitle+" · ")+t("Deceased","दिवंगत","दिवंगत");
             if (!subtitle.isEmpty()) {
-                TextView caption=a.label(subtitle,14,a.mutedColor,false);
+                TextView caption=a.label(subtitle,14,0xff475569,true);
                 caption.setGravity(Gravity.CENTER);
                 lines.addView(caption);
             }
@@ -217,7 +251,7 @@ final class FamilyTree {
             }
             for (Person p:people.values()) {
                 if (p.home!=null) continue;
-                Person lead = p.partner!=null && (p.partner.head || p.info.optBoolean("isSpouseOnly")) ? p.partner : p;
+                Person lead = p.partner!=null && p.partner.priority()<p.priority() ? p.partner : p;
                 Household h = new Household(lead,lead.partner);
                 if (lead.head) root=h;
                 rows.computeIfAbsent(lead.row,k -> new ArrayList<>()).add(h);

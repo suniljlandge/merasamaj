@@ -103,7 +103,8 @@ final class Campaigns {
             card.setPadding(0,a.dp(14),0,a.dp(14));
             page.addView(card);
             a.heading(card, member.optString("name"));
-            a.muted(card, member.optString("mobileMasked") + "  " + member.optString("taluka"));
+            a.muted(card, (member.optString("mobileMasked") + "  " + member.optString("taluka")
+                    + "\n" + Members.address(member,a.lang)).trim());
             LinearLayout actions = a.row(card);
             String greeting = member.optString("salutation", "shri-sau");
             Button button = a.secondary(actions, salutation(greeting), () -> {});

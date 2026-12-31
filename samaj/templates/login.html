@@ -39,7 +39,7 @@
   {% endif %}
 </head>
 <body class="login-page">
-  <main style="width:min(460px, 100%);">
+  <main>
     <section class="login-card">
       <p class="eyebrow">
         Welcome
@@ -328,6 +328,19 @@
         ></p>
       </div>
       {% endif %}
+      <a
+        class="button-secondary android-download"
+        href="{{ url_for('download_android_app') }}"
+        download
+      >
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24">
+          <path d="M6.5 8 4 4m13.5 4L20 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M1 17a11 11 0 0 1 22 0z" fill="currentColor"/>
+          <circle cx="7" cy="12.5" r="1.2" fill="white"/>
+          <circle cx="17" cy="12.5" r="1.2" fill="white"/>
+        </svg>
+        Download Android App
+      </a>
     </section>
   </main>
 

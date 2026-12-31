@@ -401,12 +401,14 @@ public final class MainActivity extends Activity {
     }
 
     void membershipStyle(Button button, boolean active) {
-        GradientDrawable shape=rounded(active?0xff00684f:surface,12);
+        GradientDrawable shape=rounded(active?0xff00684f:surface,10);
         if(!active) shape.setStroke(dp(1),dark?0xff53716e:0xffa7c9be);
-        button.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x300ea572),shape,null));
+        // Keep the whole 48dp target tappable around the slimmer outline.
+        button.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x300ea572),
+                new InsetDrawable(shape,0,dp(5),0,dp(5)),null));
         button.setTextColor(active?Color.WHITE:accent);
-        button.setTextSize(16+size);
-        button.setPadding(dp(4),dp(6),dp(4),dp(6));
+        button.setTextSize(15+size);
+        button.setPadding(dp(4),dp(9),dp(4),dp(9));
         button.setMinHeight(dp(48));
         button.setMinimumHeight(dp(48));
     }

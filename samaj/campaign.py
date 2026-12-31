@@ -294,6 +294,21 @@ def _address_en(value):
     return value or ""
 
 
+def _campaign_address(doc):
+    """Keep both languages for members already selected during a language change."""
+    address = {}
+    for language in ("en", "mr"):
+        lines = []
+        for field in ("address1", "address2"):
+            value = doc.get(field)
+            if isinstance(value, dict):
+                value = value.get(language) or value.get("en") or value.get("mr")
+            if isinstance(value, str) and value.strip() and value.strip() not in lines:
+                lines.append(value.strip())
+        address[language] = ", ".join(lines)
+    return address
+
+
 def _hof_name(doc):
     """Build a display name from firstName/middleName/lastName English parts."""
     parts = []
@@ -425,6 +440,7 @@ def get_hof_by_area(filters, collection, query_scope=None):
             "surnameGroup": doc.get("surnameGroup") or "",
             "area": area,
             "membersCount": _family_members_count(doc),
+            **({"address": _campaign_address(doc)} if filters.get("includeAddress") else {}),
         })
 
     return results

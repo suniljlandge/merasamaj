@@ -201,7 +201,7 @@ final class Groups {
                 return;
             }
             TextView loading = a.muted(page, t("Loading members…", "सदस्य लोड होत आहेत…", "सदस्य लोड हो रहे हैं…"));
-            a.get("/api/campaigns/audience-preview", data -> {
+            a.get(Members.AUDIENCE, data -> {
                 if (!page.isAttachedToWindow()) return;
                 LinkedHashMap<String,JSONObject> available = new LinkedHashMap<>();
                 JSONArray rows = data.optJSONArray("recipients");
@@ -234,7 +234,8 @@ final class Groups {
                 JSONObject person = people.get(i);
                 a.line(page);
                 a.text(page, person.optString("name")).setTypeface(Typeface.DEFAULT_BOLD);
-                a.muted(page, (person.optString("taluka") + "  " + person.optString("mobileMasked")).trim())
+                a.muted(page, (person.optString("taluka") + "  " + person.optString("mobileMasked")
+                        + "\n" + Members.address(person,a.lang)).trim())
                         .setPadding(0, 0, 0, a.dp(10));
             }
             if (end < people.size()) {
