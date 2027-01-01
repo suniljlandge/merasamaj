@@ -62,7 +62,7 @@ def _name(value):
     return str(value or "")
 
 
-def _member(mobile, city_id, record_id=None):
+def _member(mobile, city_id, record_id=None, *, for_profile=False):
     numbers = [prefix + mobile for prefix in ("", "+91", "91", "0091", "0")]
     query = {"cityId": city_id} if city_id is not None else {}
     if record_id is not None:
@@ -70,30 +70,42 @@ def _member(mobile, city_id, record_id=None):
     else:
         query["$or"] = [{"mobileNumber": {"$in": numbers}},
                         {"familyMembers.contactNumber": {"$in": numbers}}]
-    for doc in app.get_collection().find(query, {
+    projection = None if for_profile else {
         "mobileNumber": 1, "firstName": 1, "middleName": 1, "lastName": 1,
         "familyMembers": 1, "isDeceased": 1, "cityId": 1,
-    }):
+    }
+    for doc in app.get_collection().find(query, projection):
         if not doc.get("cityId") or (city_id is not None and doc.get("cityId") != city_id):
             continue
         if not doc.get("isDeceased") and normalize_public_mobile(doc.get("mobileNumber")) == mobile:
             name = " ".join(filter(None, (_name(doc.get(k)) for k in ("firstName", "middleName", "lastName"))))
-            return {"registrationId": doc["_id"], "memberType": "member", "name": name}
+            member = {"registrationId": doc["_id"], "memberType": "member", "name": name}
+            if for_profile:
+                member.update(document=doc, relationship="Head of family")
+            return member
         for relative in doc.get("familyMembers") or []:
             if not isinstance(relative, dict) or relative.get("isDeceased"):
                 continue
             if normalize_public_mobile(relative.get("contactNumber")) == mobile:
-                return {"registrationId": doc["_id"], "memberType": "family",
-                        "name": _name(relative.get("name"))}
+                member = {"registrationId": doc["_id"], "memberType": "family",
+                          "name": _name(relative.get("name"))}
+                if for_profile:
+                    relation = relative.get("relationToApplicant") or relative.get("relation")
+                    member.update(document=doc, relationship=_name(relation) or "Family member")
+                return member
     return None
 
 
-def _eligible(row):
+def _eligible(row, *, for_profile=False):
     city = _city(row["cityId"])
     if not city:
         return None
-    member = _member(row["mobile"], row["registrationCityId"], row["registrationId"])
+    member = _member(row["mobile"], row["registrationCityId"], row["registrationId"],
+                     for_profile=for_profile)
     if member and member["memberType"] == row["memberType"]:
+        if for_profile:
+            # Reuse the exact registration checked above, including its BSON city ID.
+            g.approved_family = {**member, "cityName": city.get("name", "")}
         return city
 
 
@@ -311,7 +323,7 @@ def _guard_session():
              and session["public_account_id"] == str(active["accountId"]))
     if valid:
         row = _request_row(request_id)
-        city = row and _eligible(row)
+        city = row and _eligible(row, for_profile=request.endpoint == "my_family_tree")
         valid = bool(city)
         if valid:
             # Session storage accepts strings. Mongo queries must preserve

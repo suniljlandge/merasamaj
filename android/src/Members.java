@@ -18,6 +18,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import android.os.SystemClock;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -40,6 +43,34 @@ final class Members {
 
     Members(MainActivity a) { this.a = a; }
 
+    // A short-lived preview of fields this signed-in member has already received.
+    // Only server results include matches on relatives and unmasked phone input.
+    private List<JSONObject> directory = Collections.emptyList();
+    private String[] searchNames;
+    private long loadedAt;
+    private int loadVersion;
+
+    private void index(List<JSONObject> rows) {
+        directory = rows;
+        loadedAt = SystemClock.elapsedRealtime();
+        searchNames = null;
+        CompletableFuture.supplyAsync(() -> {
+            String[] names = new String[rows.size()];
+            for (int i=0; i<names.length; i++) {
+                JSONObject row = rows.get(i);
+                names[i] = (row.optString("name")+" "+row.optString("taluka")+" "+
+                        row.optString("district")).toLowerCase(Locale.ROOT);
+            }
+            return names;
+        }).thenAccept(names -> a.runOnUiThread(() -> {
+            if (rows == directory) searchNames = names;
+        }));
+    }
+
+    private boolean fresh() {
+        return loadedAt != 0 && SystemClock.elapsedRealtime() - loadedAt < 60000;
+    }
+
     Runnable directory(String query, boolean focus) {
         Directory list = new Directory(Mode.ALL);
         list.initialQuery = query;
@@ -47,7 +78,6 @@ final class Members {
         return list::open;
     }
     void family(JSONObject person) {
-        a.remember(person);
         a.push(() -> new FamilyTree(a).show(id(person), name(person)));
     }
     Runnable favorites() { return new Directory(Mode.FAVORITES)::open; }
@@ -71,14 +101,9 @@ final class Members {
     }
 
     private void addToGroup(JSONObject person) {
-        a.remember(person);
         LinkedHashMap<String,JSONObject> single = new LinkedHashMap<>();
         single.put(id(person),person);
         a.addToGroup(single);
-    }
-
-    void recent(LinearLayout parent, JSONObject person) {
-        new Directory(Mode.ALL).memberRow(parent,person);
     }
 
     private String t(String en, String mr, String hi) { return a.t(en, mr, hi); }
@@ -135,6 +160,8 @@ final class Members {
         Consumer<Set<String>> save;
         int requestNumber;
         final Runnable runSearch = this::load;
+        final Runnable showPreview = this::preview;
+        boolean previewing;
 
         Directory(Mode mode) {
             this.mode = mode;
@@ -183,7 +210,10 @@ final class Members {
                 a.button(page,t("Find members","सदस्य शोधा","सदस्य खोजें"),a::showMembers);
                 return;
             }
-            if (search!=null) search.removeCallbacks(runSearch);
+            if (search!=null) {
+                search.removeCallbacks(runSearch);
+                search.removeCallbacks(showPreview);
+            }
             LinearLayout field = a.row(page);
             search = a.input(field, t("Name, phone or city", "नाव, फोन किंवा शहर", "नाम, फ़ोन या शहर"));
             search.setText(initialQuery);
@@ -204,10 +234,11 @@ final class Members {
                 public void afterTextChanged(Editable s) {
                     initialQuery=s.toString();
                     requestNumber++;
-                    bulkButton.setEnabled(false);
                     search.removeCallbacks(runSearch);
-                    result.removeAllViews();
-                    search.postDelayed(runSearch, 400);
+                    search.removeCallbacks(showPreview);
+                    busy();
+                    if (!initialQuery.isEmpty()) search.postDelayed(showPreview, 55);
+                    search.postDelayed(runSearch, initialQuery.isEmpty() ? 0 : 180);
                 }
             });
             icon(field,"🎙️", t("Voice search", "बोलून शोधा", "बोलकर खोजें"), () ->
@@ -239,32 +270,71 @@ final class Members {
             }
         }
 
-        void load() {
-            search.removeCallbacks(runSearch);
-            final int current = ++requestNumber;
-            String query = searchText(search.getText());
-            result.removeAllViews();
-            a.muted(result, t("Searching…", "शोधत आहे…", "खोज रहे हैं…"));
+        void busy() {
+            previewing=true;
+            bulkButton.setEnabled(false);
+            bulkButton.setText(t("Searching…","शोधत आहे…","खोज रहे हैं…"));
             filterButton.setText(filterTitle());
             filterButton.setEnabled(false);
             filterPanel.setVisibility(View.GONE);
-            bulkButton.setEnabled(false);
-            java.util.function.Consumer<JSONObject> success = response -> {
-                if (!result.isAttachedToWindow() || requestNumber != current) return;
+        }
+
+        void preview() {
+            if (!previewing || !result.isAttachedToWindow()) return;
+            String query=searchText(search.getText());
+            List<JSONObject> found=new ArrayList<>();
+            if (fresh() && searchNames!=null && !query.isEmpty()) {
+                boolean numeric=query.matches("[+0-9() \t-]+");
+                String digits=numeric ? query.replaceAll("[^0-9]","") : "";
+                String[] terms=query.toLowerCase(Locale.ROOT).split("\\s+");
+                // Stop after the first visible page. Do not guess hidden digits.
+                rows: for (int i=0; i<directory.size() && found.size()<PAGE_SIZE; i++) {
+                    if (numeric && digits.length()!=4) break;
+                    JSONObject person=directory.get(i);
+                    if (numeric) {
+                        if (!person.optString("mobileMasked").endsWith(digits)) continue;
+                    } else {
+                        for (String term:terms) if (!searchNames[i].contains(term)) continue rows;
+                    }
+                    if (mode==Mode.FAVORITES && !a.favorites.contains(id(person))) continue;
+                    if (accepts(person,FIELDS.length)) found.add(person);
+                }
+            }
+            if (source.equals(found)) return;
+            source=found;
+            renderResults();
+        }
+
+        void load() {
+            search.removeCallbacks(runSearch);
+            search.removeCallbacks(showPreview);
+            if (!result.isAttachedToWindow()) return;
+            final int current = ++requestNumber;
+            String query = searchText(search.getText());
+            if (query.isEmpty() && fresh()) {
+                source=directory;
+                ready();
+                return;
+            }
+            busy();
+            final int version = query.isEmpty() ? ++loadVersion : 0;
+            Consumer<JSONObject> success = response -> {
+                if (version==0 && requestNumber!=current) return;
                 List<JSONObject> loaded = new ArrayList<>();
                 JSONArray rows = response.optJSONArray("recipients");
                 for (int i = 0; rows != null && i < rows.length(); i++) {
                     JSONObject person = rows.optJSONObject(i);
-                    if (person == null || id(person).isEmpty()) continue;
-                    String key = id(person);
-                    if (mode == Mode.FAVORITES && !a.favorites.contains(key)) continue;
-                    loaded.add(person);
+                    if (person!=null && !id(person).isEmpty()) loaded.add(person);
                 }
+                if (version!=0 && version==loadVersion) index(loaded);
+                if (!result.isAttachedToWindow() || requestNumber != current) return;
                 source = loaded;
                 ready();
             };
-            java.util.function.Consumer<String> error = reason -> {
+            Consumer<String> error = reason -> {
                 if (!result.isAttachedToWindow() || requestNumber != current) return;
+                previewing=false;
+                bulkButton.setText("");
                 result.removeAllViews();
                 a.text(result, reason);
                 a.secondary(result, t("Try again", "पुन्हा प्रयत्न करा", "फिर प्रयास करें"), this::load);
@@ -274,6 +344,7 @@ final class Members {
         }
 
         void ready() {
+            previewing=false;
             filterButton.setEnabled(true);
             drawFilters();
             renderResults();
@@ -325,6 +396,7 @@ final class Members {
             Set<String> options = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
             options.addAll(checked);
             for (JSONObject person : source) {
+                if (mode==Mode.FAVORITES && !a.favorites.contains(id(person))) continue;
                 if (!accepts(person, Math.min(index, 2))) continue;
                 String value = person.optString(field);
                 if (!value.isEmpty()) options.add(value);
@@ -362,6 +434,10 @@ final class Members {
                 if (mode == Mode.SELECTED && !a.selected.containsKey(id(person))) continue;
                 matches.add(person);
             }
+            if (previewing) {
+                append(0);
+                return;
+            }
             if (matches.isEmpty()) {
                 bulkButton.setText("");
                 bulkButton.setEnabled(false);
@@ -380,7 +456,7 @@ final class Members {
         }
 
         void refreshBulkButton() {
-            if (bulkButton==null) return;
+            if (bulkButton==null || previewing) return;
             boolean group=mode==Mode.GROUP;
             boolean remove=matches.stream().allMatch(p -> group?chosen.contains(id(p)):a.selected.containsKey(id(p)));
             String label = group
@@ -465,7 +541,6 @@ final class Members {
             };
             updateStar.run();
             star.setOnClickListener(v -> {
-                a.remember(person);
                 if (!a.favorites.add(key)) a.favorites.remove(key);
                 a.saveLists();
                 if(mode==Mode.FAVORITES) renderResults(); else updateStar.run();
@@ -490,7 +565,6 @@ final class Members {
             };
             refresh.run();
             select.setOnClickListener(v -> {
-                a.remember(person);
                 if(a.selected.remove(key)==null) a.selected.put(key,person);
                 updateCount();
                 refresh.run();
@@ -505,7 +579,6 @@ final class Members {
     // Never put the revealed value in selection, preferences or a cached card.
     private void contact(LinearLayout actions, JSONObject person, boolean chat) {
         String key = id(person);
-        a.remember(person);
         for (int i = 0; i < actions.getChildCount(); i++) actions.getChildAt(i).setEnabled(false);
         Runnable done = () -> {
             for (int i = 0; i < actions.getChildCount(); i++) actions.getChildAt(i).setEnabled(true);

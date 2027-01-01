@@ -355,6 +355,17 @@ def _matches_recipient(doc, terms, phone):
     return all(term in text for term in terms)
 
 
+_AUDIENCE_FIELDS = {
+    "firstName": 1, "middleName": 1, "lastName": 1, "mobileNumber": 1,
+    "district": 1, "taluka": 1, "surnameGroup": 1, "address1": 1, "address2": 1,
+    "isDeceased": 1, "familyMembers.isDeceased": 1,
+}
+_AUDIENCE_SEARCH_FIELDS = {
+    **_AUDIENCE_FIELDS, "cityName": 1, "familyMembers.name": 1,
+    "familyMembers.spouseName": 1, "familyMembers.currentCity": 1,
+}
+
+
 def get_hof_by_area(filters, collection, query_scope=None):
     """
     Query registrations and return HOF (Head of Family) records for selection.
@@ -407,12 +418,17 @@ def get_hof_by_area(filters, collection, query_scope=None):
         phone = digits if len(digits) == 4 else normalize_wa_number(search)
         if not phone:
             return []
+        # Narrow the cursor before transferring households. Legacy numbers can
+        # contain separators and country prefixes. The exact check below still
+        # rejects arbitrary prefixes and partial-number searches.
+        query["mobileNumber"] = {"$regex": r"\D*".join(phone[-10:]) + r"\D*$"}
 
     # ---- Query and post-filter ----
     results = []
     seen_mobiles = set()
 
-    for doc in collection.find(_scoped_query(query, query_scope)):
+    projection = _AUDIENCE_SEARCH_FIELDS if terms and not phone else _AUDIENCE_FIELDS
+    for doc in collection.find(_scoped_query(query, query_scope), projection):
         if terms and not _matches_recipient(doc, terms, phone):
             continue
         addr1 = _address_en(doc.get("address1"))

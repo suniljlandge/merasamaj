@@ -19,7 +19,6 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 public final class MainActivity extends Activity {
     final LinkedHashMap<String, JSONObject> selected = new LinkedHashMap<>();
     final Set<String> favorites = new LinkedHashSet<>();
-    private final LinkedList<JSONObject> recent = new LinkedList<>();
     private final Deque<Runnable> screens = new ArrayDeque<>();
     final Map<String,Set<String>> groups = new TreeMap<>();
     private SharedPreferences prefs, lists;
@@ -322,14 +321,6 @@ public final class MainActivity extends Activity {
                 rounded(dark?night:light,18),null));
     }
 
-    void remember(JSONObject person) {
-        String id=person.optString("registrationId");
-        if (id.isEmpty()) return;
-        recent.removeIf(item -> id.equals(item.optString("registrationId")));
-        recent.addFirst(person);
-        if (recent.size()>5) recent.removeLast();
-    }
-
     private void dashboard() {
         LinearLayout p=page(t("Namaste","नमस्कार","नमस्ते")+"  🙏");
         LinearLayout search=row(p);
@@ -351,9 +342,10 @@ public final class MainActivity extends Activity {
         LinearLayout lower=row(p);
         tile(lower,"📋",t("My Groups","माझे गट","मेरे समूह"),0xffffedcb,0xff503f28,this::showGroups);
         tile(lower,"📢",t("Campaign","मोहीम","अभियान"),0xffc8f2e1,0xff164c41,this::showCampaigns);
-        heading(p,t("Recently viewed","अलीकडे पाहिलेले","हाल ही में देखे गए"));
-        if (recent.isEmpty()) muted(p,t("Members you open will appear here.","तुम्ही पाहिलेले सदस्य येथे दिसतील.","आपके देखे गए सदस्य यहाँ दिखेंगे।"));
-        for (JSONObject person:recent) members.recent(p,person);
+        if (key.startsWith("public:")) {
+            button(p,t("My family tree & details","माझे कुटुंब व वंशवृक्ष","मेरा परिवार और वंशवृक्ष"),
+                    () -> push(() -> new FamilyTree(this).show("me","")));
+        }
     }
 
     boolean loggedIn() { return !key.isEmpty(); }
@@ -524,8 +516,8 @@ public final class MainActivity extends Activity {
         api.close();
         api=new Api(this);
         key=""; displayName="";
-        selected.clear(); favorites.clear(); groups.clear(); recent.clear();
-        members=null; campaigns=null;
+        selected.clear(); favorites.clear(); groups.clear();
+        members=null; campaigns=null; groupManager=null;
         account=new Account(this);
         start();
     }

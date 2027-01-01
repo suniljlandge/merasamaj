@@ -44,10 +44,21 @@ final class FamilyTree {
     private String t(String en,String mr,String hi) { return a.t(en,mr,hi); }
 
     void show(String key,String fullName) {
-        LinearLayout page = a.canvasPage(t("Family tree","कुटुंब वृक्ष","परिवार वृक्ष"));
+        boolean own = "me".equals(key);
+        LinearLayout page = a.canvasPage(own ? t("My family","माझे कुटुंब","मेरा परिवार")
+                : t("Family tree","कुटुंब वृक्ष","परिवार वृक्ष"));
         TextView status = a.muted(page,t("Loading…","लोड होत आहे…","लोड हो रहा है…"));
         a.get("/api/family-tree/" + Uri.encode(key), data -> {
             if (!page.isAttachedToWindow()) return;
+            JSONObject profile = data.optJSONObject("profile");
+            JSONObject household = data.optJSONObject("member");
+            if (own && profile != null && household != null) {
+                page.removeView(status);
+                String label = t("My details","माझी माहिती","मेरी जानकारी");
+                a.secondary(page,profile.optString("name")+"  ·  "+label+"  ›",
+                        () -> profileDetails(profile, household));
+                page.addView(status);
+            }
             JSONObject graph = data.optJSONObject("graph");
             JSONArray nodes = graph == null ? null : graph.optJSONArray("nodes");
             if (nodes == null || nodes.length() == 0) {
@@ -68,6 +79,39 @@ final class FamilyTree {
             status.setText(reason);
             a.secondary(page,t("Try again","पुन्हा प्रयत्न करा","फिर प्रयास करें"),() -> show(key,fullName));
         });
+    }
+
+    private void profileDetails(JSONObject profile, JSONObject household) {
+        List<String> lines = new ArrayList<>();
+        if ("family".equals(profile.optString("memberType"))) {
+            lines.add(profile.optString("relationship"));
+        }
+        lines.add(t("Head of family","कुटुंब प्रमुख","परिवार के मुखिया")+" · "+household.optString("fullName"));
+        lines.add(t("Family members","कुटुंबातील सदस्य","परिवार के सदस्य")+" · "+household.optInt("familyCount"));
+        lines.add(profile.optString("mobileMasked"));
+        lines.add(Members.address(profile,a.lang));
+        Set<String> places=new LinkedHashSet<>();
+        for (String field:new String[]{"cityName","taluka","district"}) {
+            String place=profile.optString(field,"").trim();
+            if (!place.isEmpty()) places.add(place);
+        }
+        lines.add(String.join(", ",places));
+        lines.removeIf(String::isEmpty);
+        showDetails(profile.optString("name"),lines);
+    }
+
+    private void showDetails(String name,List<String> lines) {
+        ScrollView scroll = new ScrollView(a);
+        LinearLayout pane = a.box(false);
+        pane.setPadding(a.dp(20),a.dp(20),a.dp(20),a.dp(20));
+        pane.setBackgroundColor(a.surface);
+        scroll.addView(pane);
+        a.heading(pane,name);
+        for (String line:lines) a.text(pane,line);
+        AlertDialog dialog = new AlertDialog.Builder(a).setView(scroll).create();
+        a.button(pane,t("Listen","ऐका","सुनें"),() -> a.speak(name+". "+String.join(". ",lines)));
+        a.secondary(pane,t("Close","बंद करा","बंद करें"),dialog::dismiss);
+        dialog.show();
     }
 
     private final class Person {
@@ -104,12 +148,6 @@ final class FamilyTree {
         }
 
         void details() {
-            ScrollView scroll = new ScrollView(a);
-            LinearLayout pane = a.box(false);
-            pane.setPadding(a.dp(20),a.dp(20),a.dp(20),a.dp(20));
-            pane.setBackgroundColor(a.surface);
-            scroll.addView(pane);
-            a.heading(pane,name);
             List<String> lines = new ArrayList<>();
             if (!relation.isEmpty()) lines.add(relation);
             String city = info.optString("currentCity","");
@@ -121,11 +159,7 @@ final class FamilyTree {
             String spouse = partner == null ? info.optString("spouseName","") : partner.name;
             if (!spouse.isEmpty()) lines.add(t("Spouse","जोडीदार","जीवनसाथी")+" · "+spouse);
             if (!parents.isEmpty()) lines.add(t("Parents","पालक","माता-पिता")+" · "+String.join(", ",parents));
-            for (String line:lines) a.text(pane,line);
-            AlertDialog dialog = new AlertDialog.Builder(a).setView(scroll).create();
-            a.button(pane,t("Listen","ऐका","सुनें"),() -> a.speak(name+". "+String.join(". ",lines)));
-            a.secondary(pane,t("Close","बंद करा","बंद करें"),dialog::dismiss);
-            dialog.show();
+            showDetails(name,lines);
         }
     }
 

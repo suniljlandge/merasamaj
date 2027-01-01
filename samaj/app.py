@@ -3647,6 +3647,25 @@ def create_app(config=None, collection=None, correction_collection=None):
             )
         )
 
+    @app.get("/api/family-tree/me")
+    def my_family_tree():
+        member = getattr(g, "approved_family", None)
+        if not member or not is_campaigner_session() or not can_access_directory():
+            return jsonify(error="An approved member device is required."), 403
+
+        document = member["document"]
+        profile = {
+            "name": member["name"],
+            "memberType": member["memberType"],
+            "relationship": member["relationship"],
+            "mobileMasked": campaign.mask_mobile(session["public_mobile"]),
+            "address": campaign._campaign_address(document),
+            "cityName": member["cityName"],
+            "district": document.get("district") or "",
+            "taluka": document.get("taluka") or "",
+        }
+        return family_tree_response(document, profile)
+
     @app.get("/api/family-tree/<id>")
     def get_family_tree(id):
         document_id = object_id_or_none(id)
@@ -3673,6 +3692,9 @@ def create_app(config=None, collection=None, correction_collection=None):
                 "error": "Not found"
             }), 404
 
+        return family_tree_response(document)
+
+    def family_tree_response(document, profile=None):
         if not can_view_family_tree(document):
             return jsonify({
                 "error": "Forbidden"
@@ -3684,7 +3706,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             )
         )
 
-        return jsonify({
+        body = {
             "member": {
                 "id": str(serialized.get("_id", "")),
                 "fullName": build_registration_full_name(
@@ -3697,10 +3719,11 @@ def create_app(config=None, collection=None, correction_collection=None):
                 "createdBy": serialized.get("createdBy", ""),
                 "invitationName": serialized.get("invitationName", ""),
             },
-            "graph": build_family_tree_graph_data(
-                serialized
-            ),
-        })
+            "graph": build_family_tree_graph_data(serialized),
+        }
+        if profile is not None:
+            body["profile"] = profile
+        return jsonify(body)
 
     @app.put("/api/registrations/<id>")
     def update_registration(id):

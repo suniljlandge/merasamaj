@@ -54,6 +54,12 @@ final class Api {
 
     void request(String path, String type, String data, Uri file,
                  Consumer<JSONObject> ok, Consumer<String> fail) {
+        request(path, type, data, file, ok, fail,
+                path.equals(Members.AUDIENCE) || path.equals("/api/family-tree/me"));
+    }
+
+    private void request(String path, String type, String data, Uri file,
+                         Consumer<JSONObject> ok, Consumer<String> fail, boolean retryRead) {
         if (closed || !path.startsWith("/")) return;
         io.execute(() -> {
             HttpURLConnection c = null;
@@ -102,6 +108,11 @@ final class Api {
             } catch (Exception error) {
                 a.runOnUiThread(() -> {
                     if (closed || a.isDestroyed()) return;
+                    // Retry truncated directory reads once. Never repeat a send or payment.
+                    if (retryRead && (error instanceof ProtocolException || error instanceof EOFException)) {
+                        request(path, type, data, file, ok, fail, false);
+                        return;
+                    }
                     if (file != null && error instanceof EOFException)
                         fail.accept(a.t("Choose a file under 32 MB", "३२ MB पेक्षा लहान फाइल निवडा", "32 MB से छोटी फ़ाइल चुनें"));
                     else fail.accept(a.t("Could not connect. Check your internet connection.",

@@ -1,10 +1,10 @@
 # MeraSamaj list
 
-Version 2.3 is a native Android client for Android 8.0 and newer. Java views
+Version 2.4 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.3.apk` over the previous version.
+`output/android/MeraSamaj-list-2.4.apk` over the previous version.
 Native interface updates require a new APK.
 
 ## Device approval
@@ -41,9 +41,18 @@ the old OTP or WhatsApp login paths. Staff still sign in with passwords.
 
 ## Using the app
 
+On an approved member phone, open **My family tree & details** from Home.
+Tap **My details** to see your own registration information, even if another
+person is the head of your family. Staff password accounts have no linked
+household. Deploy the matching backend for the new `/api/family-tree/me` route.
+
 Use the top language button for English, Marathi or Hindi. Tap the search
 bar to type a name, city or number, or use the microphone. Phone search
-accepts a full number or its last four digits. Tap the speaker to hear the member’s name, address and location. Tap Family to see the
+accepts a full number or its last four digits. For one minute after loading
+the directory, the app can preview matching names, locations and last four
+digits from memory. Wait for the server to finish checking other family
+members before adding all matches. Tap the speaker to hear the member’s
+name, address and location. Tap Family to see the
 connected tree. Drag to move, pinch or tap + and − to zoom, and tap Fit
 to see the whole tree. Tap a name for details or to listen.
 
@@ -69,7 +78,7 @@ campaign pairing. Review the data access notice before linking WhatsApp.
 Call opens the dialer by default. More → Enable one-tap calls asks for the
 Phone permission. Once enabled, Call now immediately places the call.
 Favourite and group identifiers stay in app-private preferences on this
-phone per account. Recently viewed members and selections last for the
+phone per account. Selections last for the
 session. Android Keystore protects the device key and optional biometric
 unlock. Sign-out removes the session.
 
