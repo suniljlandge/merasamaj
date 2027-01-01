@@ -117,7 +117,6 @@ final class Account {
             submit(card, (ok, fail) -> device.register(number, cityId, ok, fail), result -> savedPhone(false));
         });
         doneKey(phone, send);
-        staffLogin(card);
         approvalFooter(page);
         loadCities(city, choose);
     }
@@ -148,10 +147,6 @@ final class Account {
         params.width = LinearLayout.LayoutParams.WRAP_CONTENT;
         params.weight = 0;
         call.setLayoutParams(params);
-    }
-
-    private void staffLogin(LinearLayout card) {
-        a.secondary(card, t("Staff sign in", "कर्मचारी लॉगिन", "कर्मचारी लॉगिन"), this::password);
     }
 
     private void savedPhone(boolean automatic) {
@@ -194,7 +189,6 @@ final class Account {
                   "या फोनवरील लॉगिन की हटवली जाईल. पुन्हा मंजुरी लागेल.",
                   "इस फ़ोन की लॉगिन कुंजी हट जाएगी। दोबारा मंज़ूरी लेनी होगी।"),
                 () -> { forget(); login(); }));
-        staffLogin(card);
         if (!code.isEmpty()) approvalFooter(page);
         if (automatic) check.performClick();
     }
@@ -237,28 +231,6 @@ final class Account {
             if (button.isEnabled()) button.performClick();
             return true;
         });
-    }
-
-    private void password() {
-        LinearLayout card = a.card(a.page(loginTitle()));
-        EditText username = a.input(card, t("Username", "वापरकर्त्याचे नाव", "उपयोगकर्ता नाम"));
-        username.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        username.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
-        EditText secret = a.input(card, t("Password", "पासवर्ड", "पासवर्ड"));
-        secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        secret.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
-        Button signIn = a.button(card, t("Sign in", "लॉगिन करा", "लॉगिन करें"), () -> {
-            String name = username.getText().toString().trim();
-            if (name.isEmpty()) { username.requestFocus(); return; }
-            if (secret.length() == 0) { secret.requestFocus(); return; }
-            submit(card, "/login", json("username", name, "password", secret.getText().toString()), result -> {
-                String role = result.optString("role");
-                if ("campaigner".equals(role) || "campaign_admin".equals(role)) a.signedIn("staff:" + name, name);
-                else wrongRole();
-            });
-        });
-        doneKey(secret, signIn);
-        a.secondary(card, t("Member sign in", "सदस्य लॉगिन", "सदस्य लॉगिन"), this::login);
     }
 
     private void publicAccount(JSONObject result) {

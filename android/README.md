@@ -1,10 +1,10 @@
 # MeraSamaj list
 
-Version 2.5.1 is a native Android client for Android 8.0 and newer. Java views
+Version 2.5.2 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.5.1.apk` over the previous version.
+`output/android/MeraSamaj-list-2.5.2.apk` over the previous version.
 Native interface updates require a new APK.
 
 ## Device approval
@@ -37,7 +37,7 @@ Signing out keeps approval but requires tapping Sign in to return.
 For a lost phone, revoke it in the admin dashboard. Forgetting the device,
 clearing app data or reinstalling requires fresh approval. Registered
 campaigners use the Android approval flow. Enrolled numbers cannot use
-the old OTP or WhatsApp login paths. Staff still sign in with passwords.
+the old OTP or WhatsApp login paths. Staff can sign in with passwords on the website.
 
 ## Using the app
 
@@ -119,7 +119,7 @@ The build script reads the version from that file.
 
 ## Smoke check
 
-Install the APK on a test phone. Verify mobile and staff login choices,
+Install the APK on a test phone. Verify member registration, device approval,
 campaign access, member search, family-tree navigation and Back. Use a test
 account to check the media picker and logout. Avoid sending real messages
 or initiating payments during testing.
