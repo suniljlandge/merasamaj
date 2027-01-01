@@ -743,6 +743,7 @@ def create_campaign_with_upi(
     audience_filters=None,
     name=None,
     query_scope=None,
+    group_name=None,
 ):
     """Create a campaign and generate a UPI payment link for it.
 
@@ -761,6 +762,7 @@ def create_campaign_with_upi(
         audience_filters: The filters used during recipient selection, stored
             for reference.
         name: Optional human-readable campaign name. Auto-generated when omitted.
+        group_name: Optional group label at the time of sending.
 
     Returns:
         dict with keys: campaignId (str), upiLink (str), amount (int, rupees),
@@ -801,6 +803,7 @@ def create_campaign_with_upi(
     campaign_doc = {
         "_id": campaign_id,
         "name": campaign_name,
+        **({"groupName": group_name} if group_name else {}),
         "accountId": account_object_id,
         "templateName": template_name,
         "templateLanguage": template_language or "en_US",
@@ -1500,7 +1503,7 @@ def _message_timestamp(message):
     return timestamp
 
 
-def build_campaign_report(campaign_doc, messages_collection, query_scope=None):
+def build_campaign_report(campaign_doc, messages_collection, query_scope=None, *, include_mobile=False):
     """Build a delivery report for a single campaign.
 
     Aggregates the campaign_message records belonging to the campaign into
@@ -1511,12 +1514,13 @@ def build_campaign_report(campaign_doc, messages_collection, query_scope=None):
         campaign_doc: The campaign document (used for the total recipient
             count and campaign id).
         messages_collection: The campaign_messages MongoDB collection.
+        include_mobile: Return recorded numbers only for verified device requests.
 
     Returns:
         dict with keys:
             "stats": {"total": int, "sent": int, "failed": int, "pending": int}
             "recipients": list of dicts with keys:
-                "name" (str), "mobile" (masked str), "status" (str),
+                "name" (str), "mobile" (masked by default), "status" (str),
                 "timestamp" (ISO-8601 UTC str | None)
     """
     campaign_id = campaign_doc.get("_id")
@@ -1536,7 +1540,8 @@ def build_campaign_report(campaign_doc, messages_collection, query_scope=None):
 
         recipients.append({
             "name": message.get("recipientName") or "",
-            "mobile": mask_mobile(message.get("recipientMobile")),
+            "mobile": (message.get("recipientMobile") or "") if include_mobile
+                      else mask_mobile(message.get("recipientMobile")),
             "status": status,
             "timestamp": _message_timestamp(message),
         })

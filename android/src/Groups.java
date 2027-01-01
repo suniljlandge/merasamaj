@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -17,6 +18,7 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,6 +41,10 @@ final class Groups {
     void show() {
         LinearLayout page = a.page(t("My groups", "माझे गट", "मेरे समूह"));
         page.setBackgroundColor(a.surface);
+        show(page);
+    }
+
+    void show(LinearLayout page) {
         a.button(page, "+  " + create(), () ->
             nameDialog(null, null, t("Choose members", "सदस्य निवडा", "सदस्य चुनें"), name ->
                 a.pickGroup(name, new LinkedHashSet<>(), ids -> {
@@ -87,15 +93,12 @@ final class Groups {
         row.setPadding(0, a.dp(12), 0, a.dp(12));
     }
 
-    /** Add one person or a batch without navigating away from the source screen. */
-    void add(LinkedHashMap<String, JSONObject> people) {
-        if (people.isEmpty()) {
-            a.toast(t("Choose members first", "आधी सदस्य निवडा", "पहले सदस्य चुनें"));
-            return;
-        }
-        Set<String> batch = new LinkedHashSet<>(people.keySet());
-        String who = batch.size() == 1 ? people.values().iterator().next().optString("name") : count(batch.size());
-        Runnable newGroup = () -> nameDialog(null, who, create(), name -> save(name, batch));
+    /** Add a directory member without leaving their search results. */
+    void add(JSONObject person) {
+        String id = person.optString("registrationId", person.optString("_id"));
+        if (id.isEmpty()) return;
+        String who = person.optString("name");
+        Runnable newGroup = () -> nameDialog(null, who, create(), name -> save(name, Collections.singleton(id)));
         if (a.groups.isEmpty()) {
             newGroup.run();
             return;
@@ -105,18 +108,15 @@ final class Groups {
         AlertDialog dialog = dialog(panel);
         a.button(panel, "+  " + create(), () -> { dialog.dismiss(); newGroup.run(); });
         a.groups.forEach((name, ids) -> {
-            boolean included = ids.containsAll(batch);
-            String status = included ? t("✓ Already in group", "✓ आधीच गटात", "✓ पहले से समूह में") : count(ids.size());
+            String status = ids.contains(id) ? t("✓ Already in group", "✓ आधीच गटात", "✓ पहले से समूह में") : count(ids.size());
             groupRow(panel, name, status, () -> {
                 dialog.dismiss();
-                int old = ids.size();
-                ids.addAll(batch);
-                if (ids.size() == old) {
+                if (!ids.add(id)) {
                     a.toast(status);
                     return;
                 }
                 a.saveLists();
-                a.toast(name + " · " + t("Added", "जोडले", "जोड़े गए") + " " + (ids.size() - old));
+                a.toast(name + " · " + t("Member added", "सदस्य जोडला", "सदस्य जोड़ा गया"));
             });
         });
         showDialog(dialog, panel);
@@ -179,68 +179,166 @@ final class Groups {
 
     private final class Detail {
         String name;
+        final Set<String> marked = new LinkedHashSet<>();
+        final LinkedHashMap<String, JSONObject> available = new LinkedHashMap<>();
+        final LinkedHashMap<String, CheckBox> checks = new LinkedHashMap<>();
+        Button start, add, remove, all;
+
         Detail(String name) { this.name = name; }
 
         void show() {
             Set<String> ids = a.groups.get(name);
             if (ids == null) { a.back(); return; }
+            marked.retainAll(ids);
+            checks.clear();
+            available.clear();
             LinearLayout page = a.page(name);
             page.setBackgroundColor(a.surface);
-            a.muted(page, count(ids.size()));
-            Button use = a.button(page, t("Add to campaign list", "मोहिमेच्या यादीत जोडा", "अभियान की सूची में जोड़ें"), () -> {});
-            use.setEnabled(false);
+            LinearLayout header = a.row(page);
+            a.text(header, count(ids.size()));
+            a.link(header, t("Manage", "व्यवस्थापन", "प्रबंधन"), this::manage);
+
+            start = a.button(page, t("Start campaign", "मोहीम सुरू करा", "अभियान शुरू करें"),
+                    () -> a.startCampaign(name, new LinkedHashMap<>(available)));
             LinearLayout actions = a.row(page);
-            a.secondary(actions, t("Edit members", "सदस्य बदला", "सदस्य बदलें"),
-                    () -> a.pickGroup(name, new LinkedHashSet<>(ids), updated -> {
-                        save(name, updated);
-                        show();
+            add = a.secondary(actions, t("+ Add member", "+ सदस्य जोडा", "+ सदस्य जोड़ें"),
+                    () -> a.pickGroup(name, new LinkedHashSet<>(ids), additions -> {
+                        if (ids.addAll(additions)) {
+                            a.saveLists();
+                            show();
+                        }
                     }));
-            a.link(actions, t("Manage", "व्यवस्थापन", "प्रबंधन"), this::manage);
+            remove = a.link(actions, "", () -> removeMarked(ids));
+            remove.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             if (ids.isEmpty()) {
-                use.setVisibility(View.GONE);
+                start.setVisibility(View.GONE);
+                remove.setVisibility(View.GONE);
+                a.muted(page, t("Add members to start a group campaign.",
+                        "मोहीम सुरू करण्यासाठी गटात सदस्य जोडा।", "अभियान शुरू करने के लिए समूह में सदस्य जोड़ें।"));
                 return;
             }
-            TextView loading = a.muted(page, t("Loading members…", "सदस्य लोड होत आहेत…", "सदस्य लोड हो रहे हैं…"));
-            a.get(Members.AUDIENCE, data -> {
+
+            TextView status = a.muted(page, t("Loading members…", "सदस्य लोड होत आहेत…", "सदस्य लोड हो रहे हैं…"));
+            all = a.link(page, "", () -> {
+                if (marked.size() == ids.size()) marked.clear();
+                else marked.addAll(ids);
+                checks.forEach((id, check) -> check.setChecked(marked.contains(id)));
+                refresh(ids);
+            });
+            all.setVisibility(View.GONE);
+            refresh(ids);
+            // The picker returns via Back before saving. Do not fetch for a page already replaced.
+            page.post(() -> {
                 if (!page.isAttachedToWindow()) return;
-                LinkedHashMap<String,JSONObject> available = new LinkedHashMap<>();
-                JSONArray rows = data.optJSONArray("recipients");
-                for (int i=0; rows != null && i<rows.length(); i++) {
-                    JSONObject person = rows.optJSONObject(i);
-                    if (person == null) continue;
-                    String id = person.optString("registrationId", person.optString("_id"));
-                    if (ids.contains(id)) available.put(id, person);
-                }
-                if (available.size() == ids.size()) loading.setVisibility(View.GONE);
-                else loading.setText(t("Available members", "उपलब्ध सदस्य", "उपलब्ध सदस्य") + " · "
-                        + available.size() + "/" + ids.size());
-                use.setEnabled(!available.isEmpty());
-                use.setOnClickListener(v -> {
-                    available.forEach(a.selected::putIfAbsent);
-                    a.updateCount();
-                    a.showList();
+                a.get(a.audiencePath(), data -> {
+                    if (!page.isAttachedToWindow()) return;
+                    JSONArray rows = data.optJSONArray("recipients");
+                    if (rows == null) {
+                        status.setText(t("Could not load members.", "सदस्य मिळाले नाहीत.", "सदस्य लोड नहीं हुए।"));
+                        retry(page);
+                        return;
+                    }
+                    for (int i=0; i<rows.length(); i++) {
+                        JSONObject person = rows.optJSONObject(i);
+                        if (person == null) continue;
+                        String id = person.optString("registrationId", person.optString("_id"));
+                        if (ids.contains(id)) available.put(id, person);
+                    }
+                    int missing = ids.size() - available.size();
+                    status.setText(missing == 0
+                            ? t("Campaigns go to the whole group. Tick members only to remove them.",
+                                "मोहीम संपूर्ण गटासाठी आहे. फक्त काढायचे सदस्य निवडा.",
+                                "अभियान पूरे समूह के लिए है। केवल हटाने वाले सदस्य चुनें।")
+                            : missing + " · " + t("Unavailable. Remove unavailable entries before starting.",
+                                "उपलब्ध नाहीत. सुरू करण्यापूर्वी या नोंदी काढा.",
+                                "अनुपलब्ध हैं। शुरू करने से पहले ये प्रविष्टियाँ हटाएँ।"));
+                    all.setVisibility(View.VISIBLE);
+                    refresh(ids);
+                    // List unavailable registrations first so they can still be removed.
+                    List<String> order = new ArrayList<>(ids);
+                    order.removeAll(available.keySet());
+                    order.addAll(available.keySet());
+                    append(page, ids, order, 0);
+                }, error -> {
+                    if (!page.isAttachedToWindow()) return;
+                    status.setText(error);
+                    retry(page);
                 });
-                append(page, new ArrayList<>(available.values()), 0);
-            }, error -> {
-                if (!page.isAttachedToWindow()) return;
-                loading.setText(error);
-                a.secondary(page, t("Try again", "पुन्हा प्रयत्न करा", "फिर कोशिश करें"), this::show);
             });
         }
 
-        void append(LinearLayout page, List<JSONObject> people, int first) {
-            int end = Math.min(people.size(), first + 25);
+        void retry(LinearLayout page) {
+            a.secondary(page, t("Try again", "पुन्हा प्रयत्न करा", "फिर कोशिश करें"), this::show);
+        }
+
+        void enabled(Button button, boolean enabled) {
+            button.setEnabled(enabled);
+            button.setAlpha(enabled ? 1f : .5f);
+        }
+
+        void refresh(Set<String> ids) {
+            boolean selecting = !marked.isEmpty();
+            enabled(start, !selecting && !ids.isEmpty() && available.size() == ids.size());
+            enabled(add, !selecting);
+            enabled(remove, selecting && all.getVisibility() == View.VISIBLE);
+            remove.setText(t("Remove", "काढा", "हटाएँ") + " (" + marked.size() + ")");
+            all.setText(marked.size() == ids.size()
+                    ? t("Deselect all", "सर्वांची निवड काढा", "सभी का चयन हटाएँ")
+                    : t("Select all", "सर्व निवडा", "सभी चुनें"));
+        }
+
+        void removeMarked(Set<String> ids) {
+            Set<String> toRemove = new LinkedHashSet<>(marked);
+            if (toRemove.isEmpty()) return;
+            String message = name + " · " + count(toRemove.size()) + "\n" +
+                    t("Members stay in the directory and other groups.",
+                      "हे सदस्य यादीत व इतर गटांत राहतील.",
+                      "ये सदस्य निर्देशिका और अन्य समूहों में रहेंगे।");
+            a.confirm(t("Remove from this group?", "या गटातून काढायचे?", "इस समूह से हटाएँ?"), message, () -> {
+                ids.removeAll(toRemove);
+                marked.clear();
+                a.saveLists();
+                show();
+            });
+        }
+
+        void append(LinearLayout page, Set<String> ids, List<String> order, int first) {
+            int end = Math.min(order.size(), first + 25);
             for (int i=first; i<end; i++) {
-                JSONObject person = people.get(i);
+                String id = order.get(i);
+                JSONObject person = available.get(id);
+                String title = person == null ? t("Unavailable member", "अनुपलब्ध सदस्य", "अनुपलब्ध सदस्य") +
+                        " · " + (i+1) : person.optString("name");
                 a.line(page);
-                a.text(page, person.optString("name")).setTypeface(Typeface.DEFAULT_BOLD);
-                a.muted(page, (person.optString("taluka") + "  " + person.optString("mobileMasked")
-                        + "\n" + Members.address(person,a.lang)).trim())
-                        .setPadding(0, 0, 0, a.dp(10));
+                LinearLayout row = a.row(page);
+                row.setPadding(0, 0, 0, a.dp(10));
+                LinearLayout info = a.box(false);
+                row.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                a.text(info, title).setTypeface(Typeface.DEFAULT_BOLD);
+                if (person != null) {
+                    String detail = (Members.mobile(person) + "  " + person.optString("taluka")
+                            + "\n" + Members.address(person,a.lang)).trim();
+                    if (!detail.isEmpty()) a.muted(info, detail);
+                }
+                CheckBox check = new CheckBox(a);
+                check.setButtonTintList(android.content.res.ColorStateList.valueOf(a.accent));
+                check.setContentDescription(t("Select for removal", "काढण्यासाठी निवडा", "हटाने के लिए चुनें") + " · " + title);
+                check.setChecked(marked.contains(id));
+                check.setOnClickListener(v -> {
+                    if (check.isChecked()) marked.add(id);
+                    else marked.remove(id);
+                    refresh(ids);
+                });
+                checks.put(id, check);
+                row.addView(check, a.dp(48), a.dp(48));
+                row.setOnClickListener(v -> check.performClick());
             }
-            if (end < people.size()) {
+            if (end < order.size()) {
                 Button more = a.secondary(page, t("Show more", "आणखी पहा", "और देखें"), () -> {});
-                more.setOnClickListener(v -> { page.removeView(v); append(page, people, end); });
+                more.setOnClickListener(v -> {
+                    page.removeView(more);
+                    append(page, ids, order, end);
+                });
             }
         }
 

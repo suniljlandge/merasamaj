@@ -17,7 +17,6 @@ import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 public final class MainActivity extends Activity {
-    final LinkedHashMap<String, JSONObject> selected = new LinkedHashMap<>();
     final Set<String> favorites = new LinkedHashSet<>();
     private final Deque<Runnable> screens = new ArrayDeque<>();
     final Map<String,Set<String>> groups = new TreeMap<>();
@@ -25,12 +24,11 @@ public final class MainActivity extends Activity {
     private Account account;
     private Campaigns campaigns;
     private Members members;
-    private Groups groupManager;
+    Groups groupManager;
     private Unlock unlock;
     private Api api;
     private String key = "", displayName = "";
     private LinearLayout root;
-    private Button selectedButton;
     private TextToSpeech speech;
     private boolean ready;
     private String pendingSpeech;
@@ -95,6 +93,7 @@ public final class MainActivity extends Activity {
     }
 
     String t(String en, String mr, String hi) { return lang == 1 ? mr : lang == 2 ? hi : en; }
+    int textSizeOffset() { return size; }
     int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private void colors() {
         ink = dark ? 0xfff2f8f6 : 0xff122f34;
@@ -205,7 +204,6 @@ public final class MainActivity extends Activity {
         pendingSpeech=null;
         if (speech != null) speech.stop();
         root.removeAllViews();
-        selectedButton = null;
         LinearLayout bar = box(true);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(10),dp(6),dp(10),dp(6));
@@ -248,17 +246,13 @@ public final class MainActivity extends Activity {
             String people = t("Members","सदस्य","सदस्य");
             navButton(nav,t("Home","घर","होम"),screens.size()==1,this::home);
             navButton(nav,people,title.equals(people),() -> tab(members.directory("",false)));
-            selectedButton = navButton(nav,"",title.equals(members.listTitle()),
-                    () -> tab(members::review));
+            navButton(nav,t("Groups","गट","समूह"),title.equals(t("My groups","माझे गट","मेरे समूह")),
+                    () -> tab(groupManager::show));
             navButton(nav,t("More","अधिक","और"),title.equals(t("Settings","सेटिंग्ज","सेटिंग्स")),() -> tab(this::settings));
-            updateCount();
         }
         return body;
     }
 
-    void updateCount() {
-        if (selectedButton!=null) selectedButton.setText(t("List","यादी","सूची")+(selected.isEmpty()?"":" · "+selected.size()));
-    }
     void push(Runnable screen) { screens.push(screen); screen.run(); }
     void back() {
         if (screens.size() <= 1) { finish(); return; }
@@ -274,8 +268,13 @@ public final class MainActivity extends Activity {
     void showMembers() { push(members.directory("",false)); }
     void showCampaigns() { push(campaigns::show); }
     void showGroups() { push(groupManager::show); }
-    void showList() { push(members::review); }
-    void addToGroup(LinkedHashMap<String,JSONObject> people) { groupManager.add(people); }
+    void startCampaign(String name,LinkedHashMap<String,JSONObject> recipients) {
+        push(campaigns.start(name,recipients));
+    }
+    String audiencePath() {
+        return Members.AUDIENCE + (key.startsWith("public:") ? "&includeMobile=1" : "");
+    }
+    void addToGroup(JSONObject person) { groupManager.add(person); }
     void pickGroup(String name,Set<String> initial,Consumer<Set<String>> save) {
         members.pickGroup(name,initial,save);
     }
@@ -381,6 +380,14 @@ public final class MainActivity extends Activity {
         parent.addView(rule,MATCH_PARENT,dp(1));
     }
 
+    Button outlinedAction(LinearLayout p,String title,Runnable action) {
+        Button button=link(p,title,action);
+        GradientDrawable outline=rounded(surface,12);
+        outline.setStroke(dp(1),accent);
+        button.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(tint),outline,null));
+        return button;
+    }
+
     Button link(LinearLayout p,String title,Runnable action) {
         Button b=makeButton(title,action,false);
         b.setTextSize(16+size);
@@ -392,23 +399,9 @@ public final class MainActivity extends Activity {
         return b;
     }
 
-    void membershipStyle(Button button, boolean active) {
-        GradientDrawable shape=rounded(active?0xff00684f:surface,10);
-        if(!active) shape.setStroke(dp(1),dark?0xff53716e:0xffa7c9be);
-        // Keep the whole 48dp target tappable around the slimmer outline.
-        button.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x300ea572),
-                new InsetDrawable(shape,0,dp(5),0,dp(5)),null));
-        button.setTextColor(active?Color.WHITE:accent);
-        button.setTextSize(15+size);
-        button.setPadding(dp(4),dp(9),dp(4),dp(9));
-        button.setMinHeight(dp(48));
-        button.setMinimumHeight(dp(48));
-    }
-
     // A group edit has its own destination. Keep Save visible instead of the tab bar.
     LinearLayout pickerFooter() {
         root.removeViewAt(root.getChildCount()-1);
-        selectedButton=null;
         LinearLayout footer=box(false);
         footer.setBackgroundColor(surface);
         footer.setPadding(dp(16),0,dp(16),dp(10));
@@ -476,8 +469,8 @@ public final class MainActivity extends Activity {
             });
         }
         String exit=t("Sign out","लॉग आउट","लॉग आउट");
-        button(user,exit,() -> confirm(exit+"?",t("Your current selection will be cleared.",
-                "सध्याची निवड हटवली जाईल.","मौजूदा चयन हट जाएगा।"),this::logout));
+        button(user,exit,() -> confirm(exit+"?",t("Saved groups will stay on this phone.",
+                "जतन केलेले गट या फोनवर राहतील.","सहेजे गए समूह इस फ़ोन पर रहेंगे।"),this::logout));
     }
 
     private boolean canCall() {
@@ -516,7 +509,7 @@ public final class MainActivity extends Activity {
         api.close();
         api=new Api(this);
         key=""; displayName="";
-        selected.clear(); favorites.clear(); groups.clear();
+        favorites.clear(); groups.clear();
         members=null; campaigns=null; groupManager=null;
         account=new Account(this);
         start();

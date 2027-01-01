@@ -266,7 +266,7 @@ final class Account {
         if (account == null || !"campaigner".equals(account.optString("accountType"))
                 || account.optString("id").isEmpty()) { wrongRole(); return; }
         String number = account.optString("mobileNumber");
-        String label = account.optString("cityName") + "  •••• " + number.substring(Math.max(0, number.length() - 4));
+        String label = account.optString("cityName") + "  " + number;
         a.signedIn("public:" + account.optString("id"), label.trim());
     }
 

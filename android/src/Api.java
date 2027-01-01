@@ -55,7 +55,7 @@ final class Api {
     void request(String path, String type, String data, Uri file,
                  Consumer<JSONObject> ok, Consumer<String> fail) {
         request(path, type, data, file, ok, fail,
-                path.equals(Members.AUDIENCE) || path.equals("/api/family-tree/me"));
+                path.startsWith(Members.AUDIENCE) || path.startsWith("/api/family-tree/me"));
     }
 
     private void request(String path, String type, String data, Uri file,

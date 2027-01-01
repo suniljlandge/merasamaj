@@ -48,7 +48,7 @@ final class FamilyTree {
         LinearLayout page = a.canvasPage(own ? t("My family","माझे कुटुंब","मेरा परिवार")
                 : t("Family tree","कुटुंब वृक्ष","परिवार वृक्ष"));
         TextView status = a.muted(page,t("Loading…","लोड होत आहे…","लोड हो रहा है…"));
-        a.get("/api/family-tree/" + Uri.encode(key), data -> {
+        a.get("/api/family-tree/" + Uri.encode(key) + (own ? "?includeMobile=1" : ""), data -> {
             if (!page.isAttachedToWindow()) return;
             JSONObject profile = data.optJSONObject("profile");
             JSONObject household = data.optJSONObject("member");
@@ -88,7 +88,7 @@ final class FamilyTree {
         }
         lines.add(t("Head of family","कुटुंब प्रमुख","परिवार के मुखिया")+" · "+household.optString("fullName"));
         lines.add(t("Family members","कुटुंबातील सदस्य","परिवार के सदस्य")+" · "+household.optInt("familyCount"));
-        lines.add(profile.optString("mobileMasked"));
+        lines.add(Members.mobile(profile));
         lines.add(Members.address(profile,a.lang));
         Set<String> places=new LinkedHashSet<>();
         for (String field:new String[]{"cityName","taluka","district"}) {

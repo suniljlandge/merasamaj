@@ -14,6 +14,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -28,6 +29,7 @@ final class Campaigns {
     private final MainActivity a;
     private boolean creating;
     private JSONObject pendingPayment;
+    private Audience active;
 
     Campaigns(MainActivity activity) { a = activity; }
 
@@ -49,31 +51,58 @@ final class Campaigns {
 
     void show() {
         LinearLayout page = a.page(t("WhatsApp campaigns", "WhatsApp मोहिमा", "WhatsApp अभियान"));
-        LinearLayout card = a.card(page);
-        a.heading(card, count(a.selected.size()));
+        page.setBackgroundColor(a.surface);
         if (creating) {
-            a.text(card, t("Request in progress. Check history before sending again.",
+            a.text(page, t("Request in progress. Check history before sending again.",
                     "विनंती सुरू आहे. पुन्हा पाठवण्यापूर्वी इतिहास पाहा.",
                     "अनुरोध जारी है। दोबारा भेजने से पहले इतिहास देखें।"));
-        } else if (a.selected.isEmpty()) {
-            a.text(card, t("Choose members or use a saved group to start.",
-                    "सदस्य किंवा जतन केलेला गट निवडा।", "सदस्य या सहेजा गया समूह चुनें।"));
-            a.button(card, t("Choose members", "सदस्य निवडा", "सदस्य चुनें"), a::showMembers);
-            a.secondary(card, t("Saved groups", "जतन केलेले गट", "सहेजे गए समूह"), a::showGroups);
-        } else {
-            a.button(card, t("Review recipients", "यादी तपासा", "सूची जाँचें"), () -> a.push(this::recipients));
-            a.secondary(card, t("Add members", "सदस्य जोडा", "सदस्य जोड़ें"), a::showMembers);
-            a.secondary(card,t("Add a group","गट जोडा","समूह जोड़ें"),a::showGroups);
         }
         if (pendingPayment != null) {
             JSONObject payment = pendingPayment;
             a.secondary(page, t("Continue payment", "पैसे भरा", "भुगतान जारी रखें"),
                     () -> a.push(() -> payment(payment)));
         }
-        a.secondary(page, historyTitle(), () -> a.push(this::history));
-        a.secondary(page, t("Message templates", "संदेश नमुने", "संदेश टेम्पलेट"),
-                () -> a.push(this::templates));
-        a.secondary(page, t("Linked WhatsApp", "जोडलेले WhatsApp", "जुड़ा WhatsApp"), a::showWhatsApp);
+        a.link(page, historyTitle(), () -> a.push(this::history));
+        a.heading(page, t("Choose a group", "गट निवडा", "समूह चुनें"));
+        a.groupManager.show(page);
+        a.line(page);
+        a.link(page, t("Message templates", "संदेश नमुने", "संदेश टेम्पलेट"),
+                () -> a.push(() -> templates(null)));
+        a.link(page, t("Linked WhatsApp", "जोडलेले WhatsApp", "जुड़ा WhatsApp"), a::showWhatsApp);
+    }
+
+    // One campaign targets one complete group. Greeting edits belong to this
+    // campaign only; never mutate the shared directory's recipient objects.
+    private final class Audience {
+        final String name;
+        final Set<String> saved;
+        final LinkedHashMap<String,JSONObject> people;
+        final LinkedHashMap<String,String> greetings = new LinkedHashMap<>();
+
+        Audience(String name, LinkedHashMap<String,JSONObject> available) {
+            this.name = name;
+            saved = a.groups.get(name);
+            people = new LinkedHashMap<>(available);
+            for (String id : people.keySet()) greetings.put(id, "shri-sau");
+        }
+
+        boolean valid() {
+            return this == active && !people.isEmpty() && saved != null
+                    && a.groups.get(name) == saved && saved.equals(people.keySet());
+        }
+
+        String summary() { return name + "\n" + count(people.size()); }
+    }
+
+    Runnable start(String name, LinkedHashMap<String,JSONObject> available) {
+        Audience group = new Audience(name, available);
+        active = group;
+        return () -> recipients(group);
+    }
+
+    private void changed() {
+        a.toast(t("Check the group and start again.", "गट तपासून पुन्हा सुरू करा.", "समूह जाँचकर फिर शुरू करें।"));
+        show();
     }
 
     private String salutation(String key) {
@@ -84,42 +113,35 @@ final class Campaigns {
         }
     }
 
-    private void recipients() {
-        LinearLayout page = a.page(count(a.selected.size()));
-        if (a.selected.isEmpty()) {
-            a.button(page, t("Choose members", "सदस्य निवडा", "सदस्य चुनें"), a::showMembers);
-            return;
-        }
+    private void recipients(Audience group) {
+        if (creating) { show(); return; }
+        if (!group.valid()) { changed(); return; }
+        LinearLayout page = a.page(group.name);
+        page.setBackgroundColor(a.surface);
+        a.heading(page, count(group.people.size()));
         a.button(page, t("Next · Choose a message", "पुढे · संदेश निवडा", "आगे · संदेश चुनें"),
-                () -> a.push(this::templates));
+                () -> a.push(() -> templates(group)));
         a.muted(page, t("Tap a greeting to change it.", "संबोधन बदलण्यासाठी त्यावर दाबा.", "संबोधन बदलने के लिए दबाएँ।"));
-        ArrayList<String> ids = new ArrayList<>(a.selected.keySet());
+        ArrayList<String> ids = new ArrayList<>(group.people.keySet());
         pageOf(page, ids.size(), 0, index -> {
             String id = ids.get(index);
-            JSONObject member = a.selected.get(id);
-            if (member == null) return;
+            JSONObject member = group.people.get(id);
             a.line(page);
             LinearLayout card = a.box(false);
             card.setPadding(0,a.dp(14),0,a.dp(14));
             page.addView(card);
             a.heading(card, member.optString("name"));
-            a.muted(card, (member.optString("mobileMasked") + "  " + member.optString("taluka")
+            a.muted(card, (Members.mobile(member) + "  " + member.optString("taluka")
                     + "\n" + Members.address(member,a.lang)).trim());
             LinearLayout actions = a.row(card);
-            String greeting = member.optString("salutation", "shri-sau");
+            String greeting = group.greetings.get(id);
             Button button = a.secondary(actions, salutation(greeting), () -> {});
             button.setOnClickListener(v -> {
-                String current = member.optString("salutation");
+                String current = group.greetings.get(id);
                 String next = "shri".equals(current) ? "shri-sau" :
                         "sah-parivaar".equals(current) ? "shri" : "sah-parivaar";
-                try { member.put("salutation", next); }
-                catch (org.json.JSONException impossible) { throw new IllegalStateException(impossible); }
+                group.greetings.put(id, next);
                 button.setText(salutation(next));
-            });
-            a.secondary(actions, t("Remove", "काढा", "हटाएँ"), () -> {
-                a.selected.remove(id);
-                a.updateCount();
-                recipients();
             });
         });
     }
@@ -136,8 +158,11 @@ final class Campaigns {
         }
     }
 
-    private void templates() {
-        LinearLayout page = a.page(t("Choose a message", "संदेश निवडा", "संदेश चुनें"));
+    private void templates(Audience group) {
+        if (group != null && !group.valid()) { changed(); return; }
+        LinearLayout page = a.page(group == null ? t("Message templates", "संदेश नमुने", "संदेश टेम्पलेट")
+                : t("Choose a message", "संदेश निवडा", "संदेश चुनें"));
+        if (group != null) a.text(page, group.summary());
         a.secondary(page, t("Create a template", "नमुना तयार करा", "टेम्पलेट बनाएँ"),
                 () -> a.push(this::newTemplate));
         for (boolean custom : new boolean[]{true, false}) {
@@ -165,17 +190,13 @@ final class Campaigns {
                                 (tpl.isNull("rejectionReason") ? "" : " · " + tpl.optString("rejectionReason")));
                         return;
                     }
+                    if (group == null) return;
                     a.button(section, t("Use this message", "हा संदेश निवडा", "यह संदेश चुनें"), () -> {
-                        if (a.selected.isEmpty()) {
-                            a.toast(t("Choose members first", "आधी सदस्य निवडा", "पहले सदस्य चुनें"));
-                            a.showMembers();
-                        } else {
-                            Draft draft = new Draft(tpl, custom);
-                            a.push(() -> review(draft));
-                        }
+                        Draft draft = new Draft(group, tpl, custom);
+                        a.push(() -> review(draft));
                     });
                 });
-            }, failure -> error(status, failure, this::templates));
+            }, failure -> error(status, failure, () -> templates(group)));
         }
     }
 
@@ -216,13 +237,14 @@ final class Campaigns {
     }
 
     private final class Draft {
+        final Audience group;
         final JSONObject template;
         final boolean custom;
-        final LinkedHashMap<String, JSONObject> people = new LinkedHashMap<>(a.selected);
         String mediaUrl, mediaType, fileName;
         boolean finished;
 
-        Draft(JSONObject template, boolean custom) {
+        Draft(Audience group, JSONObject template, boolean custom) {
+            this.group = group;
             this.template = template;
             this.custom = custom;
             mediaUrl = template.optString("mediaUrl");
@@ -231,10 +253,11 @@ final class Campaigns {
         }
 
         String preview() {
-            JSONObject first = people.values().iterator().next();
+            String id = group.people.keySet().iterator().next();
+            JSONObject first = group.people.get(id);
             return template.optString("bodyText").replace("{name}", first.optString("name"))
-                    .replace("{salutation}", salutation(first.optString("salutation")))
-                    .replace("{mobile}", first.optString("mobileMasked"));
+                    .replace("{salutation}", salutation(group.greetings.get(id)))
+                    .replace("{mobile}", Members.mobile(first));
         }
 
         JSONObject payload(boolean linked) {
@@ -242,9 +265,8 @@ final class Campaigns {
             JSONArray variables = new JSONArray();
             Matcher matcher = VARIABLE.matcher(body);
             while (matcher.find()) variables.put(matcher.group());
-            LinkedHashMap<String,String> greetings = new LinkedHashMap<>();
-            people.forEach((id, member) -> greetings.put(id, member.optString("salutation", "shri-sau")));
-            return json("registrationIds", new JSONArray(people.keySet()), "salutations", new JSONObject(greetings),
+            return json("groupName", group.name, "registrationIds", new JSONArray(group.people.keySet()),
+                    "salutations", new JSONObject(group.greetings),
                     "templateName", (custom ? "custom:" : "") + template.optString("name"),
                     "templateLanguage", template.optString("language"), "templateBody", body,
                     "bodyVarsTemplate", variables, "sendViaWeb", linked,
@@ -253,10 +275,12 @@ final class Campaigns {
     }
 
     private void review(Draft draft) {
-        if (draft.finished || !draft.people.keySet().equals(a.selected.keySet())) { show(); return; }
+        if (draft.finished || creating) { show(); return; }
+        if (!draft.group.valid()) { changed(); return; }
         LinearLayout page = a.page(t("Review message", "संदेश तपासा", "संदेश जाँचें"));
         LinearLayout card = a.card(page);
-        a.heading(card, count(draft.people.size()));
+        a.heading(card, draft.group.name);
+        a.text(card, count(draft.group.people.size()));
         a.muted(card, t("Preview for the first member", "पहिल्या सदस्यासाठी नमुना", "पहले सदस्य का उदाहरण"));
         a.text(card, draft.preview());
         a.secondary(card, listen(), () -> a.speak(draft.preview()));
@@ -307,8 +331,8 @@ final class Campaigns {
                 error(cost, t("Price unavailable", "किंमत उपलब्ध नाही", "कीमत उपलब्ध नहीं"), () -> review(draft));
                 return;
             }
-            String total = money(each * draft.people.size());
-            cost.setText(draft.people.size() + " × " + money(each) + " = " + total);
+            String total = money(each * draft.group.people.size());
+            cost.setText(draft.group.people.size() + " × " + money(each) + " = " + total);
             a.button(paid, t("Continue to UPI", "UPI कडे जा", "UPI पर जाएँ"),
                     () -> confirm(draft, false, total, page));
         }, failure -> error(cost, failure, () -> review(draft)));
@@ -334,12 +358,12 @@ final class Campaigns {
     private void confirm(Draft draft, boolean linked, String amount, LinearLayout page) {
         String prompt = linked ? t("Send now?", "आता पाठवायचे?", "अभी भेजें?") :
                 t("Create a paid campaign?", "सशुल्क मोहीम तयार करायची?", "सशुल्क अभियान बनाएँ?");
-        String summary = count(draft.people.size()) + "\n" +
+        String summary = draft.group.summary() + "\n" +
                 (linked ? t("Your linked WhatsApp", "तुमचे WhatsApp", "आपका WhatsApp") : "UPI · " + amount);
         if (!draft.fileName.isEmpty()) summary += "\n" + draft.fileName;
         a.confirm(prompt, summary + "\n\n" + draft.preview(), () -> {
-            if (creating || draft.finished || !page.isAttachedToWindow()
-                    || !draft.people.keySet().equals(a.selected.keySet())) return;
+            if (creating || draft.finished || !page.isAttachedToWindow()) return;
+            if (!draft.group.valid()) { changed(); return; }
             creating = true;
             LinearLayout wait = a.page(linked ? t("Sending…", "पाठवत आहोत…", "भेज रहे हैं…") :
                     t("Creating campaign…", "मोहीम तयार होत आहे…", "अभियान बन रहा है…"));
@@ -347,10 +371,12 @@ final class Campaigns {
             a.post(API + "/create-with-payment", draft.payload(linked), data -> {
                 creating = false;
                 draft.finished = true;
+                if (active == draft.group) active = null;
                 if (!linked) pendingPayment = data;
                 if (!wait.isAttachedToWindow()) return;
                 if (linked) {
                     LinearLayout done = a.page(historyTitle());
+                    a.heading(done, draft.group.name);
                     a.heading(done, totals(data));
                     a.button(done, t("View report", "अहवाल पहा", "रिपोर्ट देखें"),
                             () -> a.push(() -> report(data.optString("campaignId"))));
@@ -445,7 +471,9 @@ final class Campaigns {
                 if (item == null) return;
                 String id = item.optString("_id");
                 LinearLayout card = a.card(page);
-                a.heading(card, item.optString("name"));
+                String groupName = item.optString("groupName", "");
+                a.heading(card, groupName.isEmpty() ? item.optString("name") : groupName);
+                if (!groupName.isEmpty()) a.muted(card, item.optString("name"));
                 a.muted(card, item.optString("templateName").replace('_', ' '));
                 a.text(card, count(item.optInt("recipientCount")) + " · " + status(item.optString("status")));
                 JSONObject stats = item.optJSONObject("stats");
@@ -459,7 +487,7 @@ final class Campaigns {
         LinearLayout page = a.page(t("Delivery report", "वितरण अहवाल", "डिलीवरी रिपोर्ट"));
         a.secondary(page, t("Refresh status", "स्थिती तपासा", "स्थिति देखें"), () -> report(id));
         TextView loading = loading(page);
-        a.get(API + "/" + Uri.encode(id) + "/report", data -> {
+        a.get(API + "/" + Uri.encode(id) + "/report?includeMobile=1", data -> {
             if (!page.isAttachedToWindow()) return;
             String state = data.optString("status");
             loading.setText(status(state));

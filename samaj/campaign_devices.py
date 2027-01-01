@@ -326,6 +326,7 @@ def _guard_session():
         city = row and _eligible(row, for_profile=request.endpoint == "my_family_tree")
         valid = bool(city)
         if valid:
+            g.approved_campaign_device = True
             # Session storage accepts strings. Mongo queries must preserve
             # the actual BSON type used by the approved registration.
             g.tenant_scope = scope_for_session(

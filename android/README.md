@@ -1,10 +1,10 @@
 # MeraSamaj list
 
-Version 2.4 is a native Android client for Android 8.0 and newer. Java views
+Version 2.5.1 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.4.apk` over the previous version.
+`output/android/MeraSamaj-list-2.5.1.apk` over the previous version.
 Native interface updates require a new APK.
 
 ## Device approval
@@ -51,20 +51,23 @@ bar to type a name, city or number, or use the microphone. Phone search
 accepts a full number or its last four digits. For one minute after loading
 the directory, the app can preview matching names, locations and last four
 digits from memory. Wait for the server to finish checking other family
-members before adding all matches. Tap the speaker to hear the member’s
+members before adding a searched person to a group. Tap the speaker to hear the member’s
 name, address and location. Tap Family to see the
 connected tree. Drag to move, pinch or tap + and − to zoom, and tap Fit
 to see the whole tree. Tap a name for details or to listen.
 
-- **Add to list** selects a recipient for the current campaign. Tap
-  **In list** to undo. Open **List** to review, remove or add recipients.
-- **Add to group** saves a member in a reusable group on this phone.
-  You can add someone directly from the directory without changing the list.
-- **My Groups → Create group** lets you name a group, choose members and
-  save. Open a saved group to edit members, rename it or delete it.
-- **Add to campaign list** combines a group with your current recipients
-  and skips duplicates. **Save to group** saves the current list to a new
-  or existing group. Clearing the list leaves saved groups intact.
+- **Add to group** saves a member to a named group. Call, WhatsApp,
+  Family and Add to group sit together in the directory.
+- **Groups** opens the saved groups. Tap a group to see its members and
+  phone numbers. Tick several members and use Remove to remove them from
+  that group. Add member opens a picker that shows members outside the group.
+- **Start campaign** sends to one complete group after the message review.
+  The server rejects missing or duplicate numbers before charging or sending.
+  Existing campaigns and reports remain available in campaign history.
+
+Full phone numbers are visible in the Android app after approved device
+sign-in. Staff password accounts can tap a masked number to reveal one
+contact at a time. The website continues to mask numbers.
 
 Review recipients and the message preview before confirming a campaign.
 For interrupted sends, check history before retrying.

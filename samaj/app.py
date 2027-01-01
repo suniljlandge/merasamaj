@@ -3647,6 +3647,15 @@ def create_app(config=None, collection=None, correction_collection=None):
             )
         )
 
+    def include_device_mobile():
+        # The device guard verifies the current phone, session and membership
+        # on this request. A query flag or user agent alone grants no access.
+        return (
+            request.args.get("includeMobile") == "1"
+            and getattr(g, "approved_campaign_device", False)
+            and is_campaigner_session()
+        )
+
     @app.get("/api/family-tree/me")
     def my_family_tree():
         member = getattr(g, "approved_family", None)
@@ -3664,6 +3673,8 @@ def create_app(config=None, collection=None, correction_collection=None):
             "district": document.get("district") or "",
             "taluka": document.get("taluka") or "",
         }
+        if include_device_mobile():
+            profile["mobileNumber"] = session["public_mobile"]
         return family_tree_response(document, profile)
 
     @app.get("/api/family-tree/<id>")
@@ -4358,10 +4369,9 @@ def create_app(config=None, collection=None, correction_collection=None):
 
         recipients = get_hof_by_area(filters, get_collection(), tenant_query())
 
-        # Privacy hardening: never send full mobile numbers to the browser.
-        # The wizard selects recipients by registrationId and the server
-        # re-resolves the full numbers at campaign-creation time. Only a masked
-        # number (last 4 digits) is exposed for display.
+        # The browser receives only the masked value. An approved phone can
+        # request full numbers, but campaign creation always re-resolves IDs.
+        include_mobile = include_device_mobile()
         safe_recipients = [
             {
                 "_id": recipient.get("_id", ""),
@@ -4370,6 +4380,7 @@ def create_app(config=None, collection=None, correction_collection=None):
                 "mobileMasked": campaign.mask_mobile(
                     recipient.get("mobileNumber", "")
                 ),
+                **({"mobileNumber": recipient.get("mobileNumber") or ""} if include_mobile else {}),
                 "district": recipient.get("district", ""),
                 "taluka": recipient.get("taluka", ""),
                 "surnameGroup": recipient.get("surnameGroup", ""),
@@ -4544,6 +4555,14 @@ def create_app(config=None, collection=None, correction_collection=None):
         payload = request.get_json(silent=True) or {}
 
         registration_ids = payload.get("registrationIds")
+        group_name = payload.get("groupName")
+        if "groupName" in payload:
+            if not isinstance(group_name, str) or not group_name.strip():
+                return jsonify(error="A group name is required."), 400
+            group_name = group_name.strip()
+            if (not isinstance(registration_ids, list) or not registration_ids
+                    or not all(isinstance(rid, str) and rid.strip() for rid in registration_ids)):
+                return jsonify(error="Choose a group with valid members."), 400
         if not registration_ids:
             # Backward compatibility: derive ids from a legacy recipients array.
             legacy_recipients = payload.get("recipients") or []
@@ -4572,6 +4591,15 @@ def create_app(config=None, collection=None, correction_collection=None):
             registration_ids, get_collection(), salutations=salutations,
             query_scope=tenant_query(),
         )
+        if group_name:
+            # Never bill or dispatch a partial group. IDs can become stale,
+            # move cities, or resolve to the same phone under different formats.
+            phones = [campaign.normalize_wa_number(item["mobileNumber"]) for item in recipients]
+            if (len(recipients) != len(registration_ids) or None in phones
+                    or len(set(phones)) != len(phones)):
+                return jsonify(error="Check the group for missing members, invalid or duplicate numbers."), 400
+            for item, phone in zip(recipients, phones):
+                item["mobileNumber"] = phone
 
         account_id = session.get("public_account_id", "") or session.get("user_id", "")
 
@@ -4709,6 +4737,7 @@ def create_app(config=None, collection=None, correction_collection=None):
 
                 web_campaign = {
                     "_id": campaign_id,
+                    **({"groupName": group_name} if group_name else {}),
                     "name": f"WhatsApp Web Campaign {now.strftime('%d %b %Y %H:%M')}",
                     "accountId": account_oid,
                     "cityId": city_id,
@@ -4769,6 +4798,8 @@ def create_app(config=None, collection=None, correction_collection=None):
                 audience_filters=audience_filters,
             )
             scope_query = tenant_query()
+            if group_name:
+                campaign_kwargs["group_name"] = group_name
             if scope_query:
                 campaign_kwargs["query_scope"] = scope_query
             result = campaign.create_campaign_with_upi(**campaign_kwargs)
@@ -4963,8 +4994,7 @@ def create_app(config=None, collection=None, correction_collection=None):
 
         Aggregates the campaign_message records into summary statistics
         (total, sent, failed, pending) and a per-recipient status list with
-        masked mobile numbers (last 4 digits only) and UTC delivery-attempt
-        timestamps.
+        masked mobile numbers by default and UTC delivery-attempt timestamps.
 
         The campaign must belong to the authenticated campaigner: the lookup is
         scoped by accountId so a campaigner can never view another campaigner's
@@ -4997,7 +5027,8 @@ def create_app(config=None, collection=None, correction_collection=None):
             return jsonify({"error": "Campaign not found."}), 404
 
         report = campaign.build_campaign_report(
-            campaign_doc, campaign.get_campaign_messages_collection(), tenant_query()
+            campaign_doc, campaign.get_campaign_messages_collection(), tenant_query(),
+            include_mobile=include_device_mobile(),
         )
 
         return jsonify({
