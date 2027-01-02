@@ -140,6 +140,34 @@ def _admin_scope():
     return None
 
 
+_AUTO_SETTING = {"_id": "campaign_first_device_auto_approval"}
+
+
+def _auto_enabled():
+    setting = app.get_settings_collection().find_one(_AUTO_SETTING)
+    if setting is None:
+        return app.config["AUTO_APPROVE_FIRST_DEVICE"]
+    return setting.get("enabled") is True
+
+
+def _auto_setting():
+    # Only the global super-admin scope is empty. City scopes include cityId.
+    if _admin_scope() != {}:
+        return jsonify(error="Super admin access required."), 403
+    if request.method == "PUT":
+        enabled = _payload().get("enabled")
+        if not isinstance(enabled, bool):
+            return jsonify(error="Choose On or Off."), 400
+        app.get_settings_collection().update_one(
+            _AUTO_SETTING,
+            {"$set": {"enabled": enabled, "updatedAt": _now(), "updatedBy": session["user_id"]}},
+            upsert=True,
+        )
+    response = jsonify(enabled=_auto_enabled())
+    response.cache_control.no_store = True
+    return response
+
+
 def _request_phone():
     data = _payload()
     mobile = normalize_public_mobile(data.get("mobileNumber"))
@@ -177,7 +205,7 @@ def _request_phone():
     }
     # Only fresh first enrollments may use this path. Turning on the setting
     # never promotes existing requests, replacements or revoked devices.
-    auto = (app.config["AUTO_APPROVE_FIRST_DEVICE"] and data.get("supportsFirstEnrollment") is True
+    auto = (data.get("supportsFirstEnrollment") is True and _auto_enabled()
             and previous is None
             and not pending and not requests.find_one({"mobile": mobile, "status": "rejected"}))
     row["firstEnrollment"] = auto
@@ -293,7 +321,7 @@ def _review_pending(row, action, audit, challenge=None):
 
 
 def _can_auto_approve(row):
-    return (app.config["AUTO_APPROVE_FIRST_DEVICE"] and row.get("firstEnrollment")
+    return (row.get("firstEnrollment") and _auto_enabled()
             and row["previousId"] is None and _fresh(row.get("expiresAt"))
             and not _db()["campaign_devices"].find_one({"_id": row["mobile"]}))
 
@@ -451,4 +479,5 @@ def register(application):
     application.post("/api/public/device/challenge")(_challenge)
     application.post("/api/public/device/login")(_login)
     application.get("/api/admin/campaign-devices")(_list_devices)
+    application.route("/api/admin/campaign-devices/auto-approval", methods=["GET", "PUT"])(_auto_setting)
     application.post("/api/admin/campaign-devices/<request_id>/<action>")(_decide)

@@ -9,9 +9,10 @@ Native interface updates require a new APK.
 
 ## Device approval
 
-Set AUTO_APPROVE_FIRST_DEVICE=true on the server to allow first enrollment
-without OTP or admin review for a registered number in its active city.
-Set it to false to return new enrollments to manual approval. This switch
+Use **Super Admin → Campaigner devices and sessions → Auto-approve first device**
+to allow first enrollment without OTP or admin review in all active cities.
+Changes are saved immediately. The server uses AUTO_APPROVE_FIRST_DEVICE
+only until the first dashboard change. Turn it off to require manual approval. This switch
 does not revoke existing approvals. The server checks a device key but
 cannot verify SIM ownership from a submitted phone number. A modified
 client could claim another member's number before their first enrollment.

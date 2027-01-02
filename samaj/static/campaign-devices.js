@@ -126,12 +126,39 @@
     }
   }
 
-  refresh.onclick = () => update();
+  const toggle = document.querySelector("#auto-approval");
+  const policyStatus = document.querySelector("#auto-approval-status");
+  async function syncPolicy(save = false) {
+    if (!toggle || toggle.dataset.busy) return;
+    toggle.dataset.busy = "true";
+    toggle.disabled = true;
+    const enabled = toggle.getAttribute("aria-checked") !== "true";
+    if (save) policyStatus.textContent = "Saving…";
+    try {
+      const data = await request(endpoint + "/auto-approval", save ? {
+        method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({enabled}),
+      } : {});
+      toggle.setAttribute("aria-checked", String(data.enabled));
+      toggle.querySelector("b").textContent = data.enabled ? "On" : "Off";
+      policyStatus.textContent = save ? "Saved for all cities." : "";
+      toggle.disabled = false;
+    } catch (error) {
+      toggle.querySelector("b").textContent = "—";
+      policyStatus.textContent = "Could not confirm the setting. Tap Refresh to reload.";
+    } finally {
+      delete toggle.dataset.busy;
+    }
+  }
+  if (toggle) toggle.onclick = () => syncPolicy(true);
+  refresh.onclick = () => { update(); syncPolicy(); };
   filter.onchange = search.oninput = render;
   window.setInterval(() => {
     if (!document.hidden && !dialog.open && !refresh.disabled && !list.contains(document.activeElement)) {
       update(null, {}, true);
     }
   }, 60000);
+  syncPolicy();
   update();
 })();

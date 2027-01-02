@@ -2,7 +2,7 @@ app = "samaj"
 primary_region = "iad"
 
 [env]
-# Temporary first-phone enrollment. Set false to require admin review again.
+# Initial default until a super admin saves the dashboard setting.
 AUTO_APPROVE_FIRST_DEVICE = "true"
 
 [processes]

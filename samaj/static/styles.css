@@ -1075,6 +1075,55 @@ body {
   overflow-wrap: anywhere;
 }
 
+.device-policy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  padding: 14px;
+  margin: 12px 0;
+  background: var(--surface-feature);
+  border-radius: 14px;
+}
+.device-policy p { margin: 5px 0 0; }
+#auto-approval-status { grid-column: 1 / -1; }
+#auto-approval {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 92px;
+  min-height: 48px;
+  padding: 4px;
+  background: white;
+  color: #334155;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  box-shadow: none;
+}
+#auto-approval span {
+  width: 40px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: #64748b;
+}
+#auto-approval span::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+#auto-approval[aria-checked="true"] span { background: #047857; }
+#auto-approval[aria-checked="true"] span::before { margin-left: auto; }
+#auto-approval:focus-visible { outline: 3px solid #047857; }
+@media (max-width: 520px) {
+  .device-policy > div:first-child { display: contents; }
+  #auto-approval-help { grid-column: 1 / -1; grid-row: 2; }
+}
+
 .login-card .android-download {
   min-height: 50px;
   gap: 10px;

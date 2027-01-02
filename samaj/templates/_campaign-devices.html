@@ -7,6 +7,19 @@
     </div>
     <button type="button" class="button-secondary" id="devices-refresh">Refresh</button>
   </div>
+  {% if current_role == "super_admin" %}
+  <div class="device-policy">
+    <div>
+      <strong id="auto-approval-label">Auto-approve first device</strong>
+      <p class="section-note" id="auto-approval-help">Applies to all cities. When on, registered numbers can enroll their first phone without an OTP or admin review. Replacement phones still need approval.</p>
+    </div>
+    <button id="auto-approval" type="button" role="switch" aria-checked="false" disabled
+            aria-labelledby="auto-approval-label" aria-describedby="auto-approval-help">
+      <span aria-hidden="true"></span><b>…</b>
+    </button>
+    <div id="auto-approval-status" class="section-note" role="status"></div>
+  </div>
+  {% endif %}
   <p id="devices-help" hidden>
     Verify the member in person or call their registered number. Ask them to read
     the code on their phone and check that it matches. No OTP is sent.
