@@ -73,7 +73,7 @@ final class DeviceLogin {
         new SecureRandom().nextBytes(secret);
         String model = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         JSONObject payload = json("mobileNumber", number, "cityId", city, "deviceName", model,
-                "secret", Base64.encodeToString(secret, Base64.NO_WRAP));
+                "supportsFirstEnrollment", true, "secret", Base64.encodeToString(secret, Base64.NO_WRAP));
         a.post(API + "request", payload, result -> {
             String id = result.optString("requestId");
             String code = result.optString("code");
@@ -113,7 +113,8 @@ final class DeviceLogin {
         if (id.isEmpty()) { fail.accept(keyError()); return; }
         a.post(API + "challenge", json("requestId", id), response -> {
             if (!id.equals(requestId())) return;
-            if (!"approved".equals(response.optString("status"))) {
+            String status = response.optString("status");
+            if (!"approved".equals(status) && !"firstEnrollment".equals(status)) {
                 ok.accept(response);
                 return;
             }

@@ -98,7 +98,9 @@ final class Api {
                 JSONObject result = obj;
                 a.runOnUiThread(() -> {
                     if (closed || a.isDestroyed()) return;
-                    if (success || path.equals("/logout")) ok.accept(result);
+                    if (status==401 && "revoked".equals(result.optString("status"))) {
+                        a.revoked(result.optString("message"));
+                    } else if (success || path.equals("/logout")) ok.accept(result);
                     else if (status == 401 || (status == 403 && result.optString("error").contains("Campaigner access"))) {
                         if (a.loggedIn()) a.expired();
                         else fail.accept(result.optString("error", "Sign in again"));

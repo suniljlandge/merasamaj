@@ -1,24 +1,37 @@
 # MeraSamaj list
 
-Version 2.5.2 is a native Android client for Android 8.0 and newer. Java views
+Version 2.7 is a native Android client for Android 8.0 and newer. Java views
 use the existing Flask JSON APIs at https://samaj.fly.dev over HTTPS. The
 server handles authentication, permissions, registered members, pricing,
 campaigns and reports. An internet connection is required. Install
-`output/android/MeraSamaj-list-2.5.2.apk` over the previous version.
+`output/android/MeraSamaj-list-2.7.apk` over the previous version.
 Native interface updates require a new APK.
 
 ## Device approval
+
+Set AUTO_APPROVE_FIRST_DEVICE=true on the server to allow first enrollment
+without OTP or admin review for a registered number in its active city.
+Set it to false to return new enrollments to manual approval. This switch
+does not revoke existing approvals. The server checks a device key but
+cannot verify SIM ownership from a submitted phone number. A modified
+client could claim another member's number before their first enrollment.
 
 Deploy the matching backend, templates and static assets before distributing
 the APK. The server creates the device collections and indexes when MongoDB
 initializes. Restrict database and backup access because enrollment records
 contain secret keys. Serve the application over HTTPS.
 
-1. Choose the city on the household registration and enter the primary
-   member's mobile or a family member's contact number. Tap Request approval.
+1. Choose the city on the household registration. Tap **Choose SIM number**
+   and allow Phone access. Pick the registered Indian number from the active
+   SIMs or eSIMs. A single readable SIM is selected automatically. Tap
+   **Continue**. Only the selected number is submitted. Eligible first
+   phones sign in automatically when the switch is enabled. Follow the
+   remaining steps for requests that need admin review.
+   If Android cannot read the number, check with your carrier and retry.
+   Manual entry is unavailable. Existing approvals still use the device key.
    The Call for approval footer opens the phone dialer from registration or the waiting
    screen. The caller confirms the call, even if one-tap member calls are on.
-2. A city admin opens User Management → Campaigner device approvals.
+2. A city admin opens User Management → Campaigner devices and sessions → Pending approval.
    A super admin can also manage all cities in the Super Admin dashboard.
    Verify the person's identity in person or by calling the registered number
    independently. Match the six digits shown on the phone before approving.
@@ -27,6 +40,12 @@ contain secret keys. Serve the application over HTTPS.
    unless biometric unlock is enabled or the user signed out.
 
 One mobile number has one approved installation and one active session.
+The dashboard shows approved member phones, sign-in time and last activity.
+Signed in means the session is current. A phone may be offline. Use Revoke
+to end access and optionally leave a message of up to 500 characters. Android
+2.7 checks when the app returns to the foreground and every minute while
+open. Offline members see the notice when they next connect. This is an
+in-app message, not a push notification.
 People sharing a number share this identity. Approval of a new phone
 replaces the old one. Revoke ends access on the next server request.
 Rejecting a pending request leaves the current phone active. The server

@@ -8,12 +8,19 @@
   const search = document.querySelector("#devices-search");
   const refresh = document.querySelector("#devices-refresh");
   let devices = [];
+  let revision = 0;
+  const dialog = document.querySelector("#devices-revoke");
+  const message = document.querySelector("#revoke-message");
+  const matches = (item, value) => value === "active" ? item.sessionActive : item.status === value;
+  const labels = {active: "Signed in", approved: "All approved phones", pending: "Pending approval"};
+  document.querySelector("#revoke-cancel").onclick = () => dialog.close();
 
   function render() {
     list.replaceChildren();
+    document.querySelector("#devices-help").hidden = filter.value !== "pending";
     const term = search.value.trim().toLowerCase();
     for (const item of devices) {
-      if (item.status !== filter.value) continue;
+      if (!matches(item, filter.value)) continue;
       const { name, mobileMasked, cityName, deviceName, memberType, code } = item;
       if (![name, mobileMasked, cityName].some(value => String(value || "").toLowerCase().includes(term))) continue;
 
@@ -33,7 +40,13 @@
         approve.disabled = !code;
         approve.onclick = () => decide(item, "approve");
       } else {
-        row.querySelector("[data-code]").remove();
+        row.querySelector("[data-code]").textContent = item.sessionActive ? "Signed in" : "Signed out";
+        const when = row.querySelector("[data-date]");
+        when.textContent = "";
+        if (item.sessionActive && item.signedInAt) {
+          when.append("Signed in " + new Date(item.signedInAt).toLocaleString(), document.createElement("br"));
+        }
+        when.append(item.lastSeenAt ? "Last active " + new Date(item.lastSeenAt).toLocaleString() : "No recent activity recorded");
         approve.remove();
       }
       deny.textContent = pending ? "Reject" : "Revoke";
@@ -42,7 +55,7 @@
     }
     if (!list.childElementCount) {
       list.textContent = term ? "No matching devices." :
-        filter.value === "pending" ? "No requests awaiting approval." : "No approved phones.";
+        filter.value === "pending" ? "No requests awaiting approval." : filter.value === "active" ? "No signed-in devices." : "No approved phones.";
     }
   }
 
@@ -58,45 +71,67 @@
 
   async function decide(item, action) {
     const identity = [item.name, item.mobileMasked, item.cityName, item.deviceName].join(" · ");
+    const url = endpoint + "/" + encodeURIComponent(item.requestId) + "/" + action;
+    if (action === "revoke") {
+      document.querySelector("#revoke-identity").textContent = identity;
+      message.value = "";
+      document.querySelector("#devices-revoke-form").onsubmit = event => {
+        event.preventDefault();
+        dialog.close();
+        update(url, {message: message.value.trim()});
+      };
+      dialog.showModal();
+      message.focus();
+      return;
+    }
     const prompts = {
       approve: "Have you verified this member and matched code " + item.code +
         " on their phone? Approving replaces the previous phone and ends the current session.",
       reject: "Reject this request? The currently approved phone will keep its access.",
-      revoke: "Revoke this phone and end its session? The member will need approval to sign in again.",
     };
     if (!window.confirm(identity + "\n\n" + prompts[action])) return;
-    await update(endpoint + "/" + encodeURIComponent(item.requestId) + "/" + action);
+    await update(url);
   }
 
-  async function update(actionPath) {
-    refresh.disabled = filter.disabled = search.disabled = true;
-    list.replaceChildren();
-    status.textContent = actionPath ? "Updating device…" : "Loading devices…";
+  async function update(actionPath, payload = {}, quiet = false) {
+    const current = ++revision;
+    if (!quiet) {
+      refresh.disabled = filter.disabled = search.disabled = true;
+      list.replaceChildren();
+      status.textContent = actionPath ? "Updating device…" : "Loading devices…";
+    }
     try {
       if (actionPath) {
         await request(actionPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: "{}",
+          body: JSON.stringify(payload),
         });
       }
       const data = await request(endpoint);
+      if (current !== revision || dialog.open) return;
       devices = data.items;
       for (const option of filter.options) {
-        const count = devices.filter(item => item.status === option.value).length;
-        option.textContent = (option.value === "pending" ? "Pending" : "Approved") + " (" + count + ")";
+        const count = devices.filter(item => matches(item, option.value)).length;
+        option.textContent = labels[option.value] + " (" + count + ")";
       }
       render();
       status.textContent = actionPath ? "Device updated." : "";
       filter.disabled = search.disabled = false;
     } catch (error) {
+      if (current !== revision) return;
       status.textContent = error.message;
     } finally {
-      refresh.disabled = false;
+      if (current === revision) refresh.disabled = false;
     }
   }
 
   refresh.onclick = () => update();
   filter.onchange = search.oninput = render;
+  window.setInterval(() => {
+    if (!document.hidden && !dialog.open && !refresh.disabled && !list.contains(document.activeElement)) {
+      update(null, {}, true);
+    }
+  }, 60000);
   update();
 })();

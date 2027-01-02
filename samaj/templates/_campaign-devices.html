@@ -3,25 +3,40 @@
   <div class="directory-table-header">
     <div>
       <p class="directory-eyebrow">MeraSamaj list</p>
-      <h2 id="devices-title">Campaigner device approvals</h2>
+      <h2 id="devices-title">Campaigner devices and sessions</h2>
     </div>
     <button type="button" class="button-secondary" id="devices-refresh">Refresh</button>
   </div>
-  <p>
+  <p id="devices-help" hidden>
     Verify the member in person or call their registered number. Ask them to read
     the code on their phone and check that it matches. No OTP is sent.
     Approving a phone signs out the member and replaces any previously approved phone.
   </p>
   <div class="field" style="display:flex;flex-wrap:wrap;gap:12px;">
     <select id="devices-filter" aria-label="Device status" style="width:auto;">
-      <option value="pending">Pending</option>
-      <option value="approved">Approved</option>
+      <option value="approved">All approved phones</option>
+      <option value="active">Signed in</option>
+      <option value="pending">Pending approval</option>
     </select>
     <input type="search" id="devices-search" aria-label="Search campaigner devices"
            placeholder="Name, city or last 4 digits" style="flex:1 1 240px;min-width:0;">
   </div>
   <p id="devices-status" class="section-note" role="status"></p>
   <div id="devices-list"></div>
+  <dialog id="devices-revoke" aria-labelledby="revoke-title" style="width:min(440px,90vw);border:1px solid var(--hairline);border-radius:18px;padding:20px;color:inherit;">
+    <form id="devices-revoke-form" style="display:grid;gap:14px;">
+      <h3 id="revoke-title">Revoke phone access?</h3>
+      <strong id="revoke-identity" style="overflow-wrap:anywhere;"></strong>
+      <label class="field">Message to the member (optional)
+        <textarea id="revoke-message" maxlength="500" rows="4" style="width:100%;font:inherit;padding:10px;border-radius:10px;box-sizing:border-box;"></textarea>
+      </label>
+      <p class="section-note">This ends the session and requires fresh approval. The updated app shows your message when it next connects. Up to 500 characters.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" class="button-secondary" id="revoke-cancel">Cancel</button>
+        <button type="submit" class="button-primary" style="background:#b42318;color:white;">Revoke access</button>
+      </div>
+    </form>
+  </dialog>
   <template id="device-row">
     <article style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 0;border-top:1px solid var(--hairline);overflow-wrap:anywhere;">
       <div style="flex:1 1 240px;">

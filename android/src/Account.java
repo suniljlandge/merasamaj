@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.text.InputType;
 import android.view.View;
-import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -23,6 +22,11 @@ final class Account {
     private final MainActivity a;
 
     private final DeviceLogin device;
+    private SimPicker simPicker;
+
+    void onSimPermission() {
+        if (simPicker != null) simPicker.onPermission();
+    }
 
     Account(MainActivity activity) {
         a = activity;
@@ -103,20 +107,21 @@ final class Account {
         LinearLayout page = a.page(loginTitle());
         LinearLayout card = a.card(page);
         a.heading(card, t("Register this phone", "हा फोन नोंदवा", "यह फ़ोन रजिस्टर करें"));
-        a.muted(card, t("Use the mobile number and city in your family record. An admin approves this phone once.",
-                "कुटुंबाच्या नोंदीतील मोबाईल क्रमांक आणि शहर निवडा. प्रशासक या फोनला एकदा मंजुरी देईल.",
-                "परिवार के रिकॉर्ड वाला मोबाइल नंबर और शहर चुनें। इस फ़ोन पर एक बार एडमिन की मंज़ूरी लगेगी।"));
+        a.muted(card, t("Choose your registered city and SIM. Allow phone access to find your SIM numbers.",
+                "नोंदणीकृत शहर आणि सिम निवडा. सिम क्रमांक शोधण्यासाठी फोनची परवानगी द्या.",
+                "अपना पंजीकृत शहर और सिम चुनें। सिम नंबर खोजने के लिए फ़ोन की अनुमति दें।"));
         String choose = t("Choose your city", "तुमचे शहर निवडा", "अपना शहर चुनें");
         Button city = a.secondary(card, choose, () -> {});
-        EditText phone = numberField(card);
-        Button send = a.button(card, t("Request approval", "मंजुरी मागा", "मंज़ूरी माँगें"), () -> {
-            String number = mobile(phone);
+        SimPicker picker = new SimPicker(a, card);
+        simPicker = picker;
+        a.button(card, t("Continue", "पुढे जा", "आगे बढ़ें"), () -> {
+            String number = picker.currentNumber();
             if (number == null) return;
             if (city.getTag() == null) { if (city.isEnabled()) city.performClick(); return; }
             String cityId = city.getTag().toString();
-            submit(card, (ok, fail) -> device.register(number, cityId, ok, fail), result -> savedPhone(false));
+            submit(card, (ok, fail) -> device.register(number, cityId, ok, fail),
+                    result -> savedPhone(result.optBoolean("autoApprove")));
         });
-        doneKey(phone, send);
         approvalFooter(page);
         loadCities(city, choose);
     }
@@ -154,8 +159,9 @@ final class Account {
         LinearLayout card = a.card(page);
         String code = device.code();
         String pending = t("Waiting for admin approval", "प्रशासकाच्या मंजुरीची प्रतीक्षा", "एडमिन की मंज़ूरी का इंतज़ार है");
-        TextView title = a.heading(card, code.isEmpty() ? t("Welcome back", "पुन्हा स्वागत", "फिर से स्वागत है") : pending);
-        if (!code.isEmpty()) {
+        TextView title = a.heading(card, automatic ? t("Sign in","लॉगिन करा","लॉगिन करें")
+                : code.isEmpty() ? t("Welcome back", "पुन्हा स्वागत", "फिर से स्वागत है") : pending);
+        if (!code.isEmpty() && !automatic) {
             a.muted(card, t("Show this code to your admin to verify this phone.",
                     "हा फोन पडताळण्यासाठी हा कोड प्रशासकाला दाखवा.",
                     "इस फ़ोन की पुष्टि के लिए यह कोड एडमिन को दिखाएँ।"));
@@ -167,11 +173,14 @@ final class Account {
             if (result.optJSONObject("account") != null) { publicAccount(result); return; }
             switch (result.optString("status")) {
                 case "pending":
+                    if (automatic) { savedPhone(false); return; }
                     title.setText(pending);
                     a.toast(pending);
                     break;
-                case "rejected":
                 case "revoked":
+                    a.revoked(result.optString("message"));
+                    break;
+                case "rejected":
                     forget();
                     login();
                     a.toast(t("Access denied or revoked. Ask your admin before requesting again.",
@@ -222,15 +231,6 @@ final class Account {
             city.setOnClickListener(v -> new AlertDialog.Builder(a).setTitle(choose)
                     .setItems(cities, (dialog, index) -> select.accept(index)).show());
         }, retry);
-    }
-
-    private void doneKey(EditText input, Button button) {
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        input.setOnEditorActionListener((v, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_DONE) return false;
-            if (button.isEnabled()) button.performClick();
-            return true;
-        });
     }
 
     private void publicAccount(JSONObject result) {

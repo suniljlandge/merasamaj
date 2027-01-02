@@ -37,6 +37,8 @@ public final class MainActivity extends Activity {
     int lang, ink, accent, mutedColor, surface, bg;
     private int tint, size;
     private boolean dark;
+    private boolean foreground;
+    private final Runnable checkSession = this::checkDeviceSession;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -362,6 +364,29 @@ public final class MainActivity extends Activity {
         for (String entry:lists.getAll().keySet()) if (entry.startsWith("group:"))
             groups.put(entry.substring(6),new LinkedHashSet<>(lists.getStringSet(entry,Collections.emptySet())));
         home();
+        scheduleSessionCheck();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        foreground=true;
+        checkDeviceSession();
+    }
+
+    @Override protected void onStop() {
+        foreground=false;
+        root.removeCallbacks(checkSession);
+        super.onStop();
+    }
+
+    private void scheduleSessionCheck() {
+        root.removeCallbacks(checkSession);
+        if (foreground && key.startsWith("public:")) root.postDelayed(checkSession,60000);
+    }
+
+    private void checkDeviceSession() {
+        if (!foreground || !key.startsWith("public:")) return;
+        get("/api/campaigns/device-session", ok -> scheduleSessionCheck(), error -> scheduleSessionCheck());
     }
 
     void saveLists() {
@@ -483,6 +508,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(code,permissions,results);
+        if (code==SimPicker.PERMISSION_REQUEST && account!=null) account.onSimPermission();
         if (code==12 && loggedIn() && canCall()) enableCalls();
     }
     void call(String number) {
@@ -503,7 +529,24 @@ public final class MainActivity extends Activity {
         resetSession();
         toast(t("Please sign in again","पुन्हा लॉगिन करा","फिर से लॉगिन करें"));
     }
+    void revoked(String message) {
+        account.forget();
+        resetSession();
+        screens.clear();
+        push(() -> {
+            LinearLayout page=page(t("Access revoked","प्रवेश रद्द केला","प्रवेश रद्द किया गया"));
+            LinearLayout notice=card(page);
+            if (!message.trim().isEmpty()) {
+                heading(notice,t("Message from admin","प्रशासकाचा संदेश","एडमिन का संदेश"));
+                text(notice,message);
+                secondary(notice,t("Listen","ऐका","सुनें"),() -> speak(message));
+            }
+            muted(notice,t("Contact your admin for new approval.","नवीन मंजुरीसाठी प्रशासकाशी संपर्क करा.","नई मंज़ूरी के लिए एडमिन से संपर्क करें।"));
+            button(notice,t("Back to sign in","लॉगिनवर परत जा","लॉगिन पर लौटें"),this::start);
+        });
+    }
     private void resetSession() {
+        root.removeCallbacks(checkSession);
         prefs.edit().putBoolean("signedOut",true).apply();
         unlock.clear();
         api.close();

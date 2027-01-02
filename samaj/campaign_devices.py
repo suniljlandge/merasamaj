@@ -175,8 +175,14 @@ def _request_phone():
         "status": "pending", "requestedAt": now, "expiresAt": now + timedelta(days=2),
         "previousId": previous["requestId"] if previous else None,
     }
+    # Only fresh first enrollments may use this path. Turning on the setting
+    # never promotes existing requests, replacements or revoked devices.
+    auto = (app.config["AUTO_APPROVE_FIRST_DEVICE"] and data.get("supportsFirstEnrollment") is True
+            and previous is None
+            and not pending and not requests.find_one({"mobile": mobile, "status": "rejected"}))
+    row["firstEnrollment"] = auto
     requests.insert_one(row)
-    return jsonify(requestId=row["_id"], code=row["code"], status="pending")
+    return jsonify(requestId=row["_id"], code=row["code"], status="pending", autoApprove=auto)
 
 
 def _list_devices():
@@ -184,16 +190,26 @@ def _list_devices():
     if scope is None:
         return jsonify(error="Forbidden"), 403
     items = []
-    for row in _db()["campaign_device_requests"].find(scope).sort("requestedAt", -1):
+    approved = {device["requestId"]: device for device in
+                _db()["campaign_devices"].find({**scope, "status": "approved"})}
+    for row in _db()["campaign_device_requests"].find(scope, {"secret": 0}).sort("requestedAt", -1):
         if row["status"] == "pending" and _fresh(row.get("expiresAt")):
             items.append(_public(row))
-        elif row["status"] == "approved" and _active(row):
-            items.append(_public(row))
-    return jsonify(items=items)
+        elif row["status"] == "approved" and row["_id"] in approved:
+            device = approved[row["_id"]]
+            started = device.get("signedInAt")
+            seen = device.get("lastSeenAt")
+            active = bool(device.get("sessionToken") and
+                          (not seen or _fresh(seen + app.permanent_session_lifetime)))
+            items.append({**_public(row), "sessionActive": active,
+                          "signedInAt": started.replace(tzinfo=timezone.utc).isoformat() if started else None,
+                          "lastSeenAt": seen.replace(tzinfo=timezone.utc).isoformat() if seen else None})
+    response = jsonify(items=items)
+    response.cache_control.no_store = True
+    return response
 
 
 def _decide(request_id, action):
-    from .app import find_public_account_by_mobile
     scope = _admin_scope()
     if scope is None or not request.is_json:
         return jsonify(error="Forbidden"), 403
@@ -205,20 +221,37 @@ def _decide(request_id, action):
     mobile = row["mobile"]
     audit = {"reviewedAt": _now(), "reviewedBy": session["user_id"]}
     if action == "revoke":
+        message = _payload().get("message", "")
+        if not isinstance(message, str) or len(message) > 500:
+            return jsonify(error="Enter a message up to 500 characters."), 400
+        message = message.strip()
         changed = devices.update_one(
             {"_id": mobile, "requestId": request_id, "status": "approved"},
             {"$set": {"status": "revoked", "sessionToken": None, "challenge": None,
-                      "challengeUntil": None, **audit}})
+                      "challengeUntil": None, "revocationMessage": message, **audit}})
         if not changed.matched_count:
             return jsonify(error="Device no longer active."), 409
-        requests.update_one({"_id": request_id}, {"$set": {"status": "revoked", "secret": None, **audit}})
+        requests.update_one({"_id": request_id}, {"$set": {"status": "revoked", "secret": None,
+                                                            "revocationMessage": message, **audit}})
         return jsonify(ok=True)
+    return _review_pending(row, action, audit)
+
+
+def _review_pending(row, action, audit, challenge=None):
+    from .app import find_public_account_by_mobile
+    request_id = row["_id"]
+    mobile = row["mobile"]
+    requests = _db()["campaign_device_requests"]
+    devices = _db()["campaign_devices"]
     if action not in ("approve", "reject") or row["status"] != "pending" or not _fresh(row["expiresAt"]):
         return jsonify(error="Request no longer pending."), 409
     if action == "approve" and not _eligible(row):
         return jsonify(error="Registration or city is no longer active."), 403
     decision = {"status": "approved"} if action == "approve" else {"status": "rejected", "secret": None}
-    changed = requests.update_one({"_id": request_id, "status": "pending"},
+    match = {"_id": request_id, "status": "pending"}
+    if challenge:
+        match["challenge"] = challenge
+    changed = requests.update_one(match,
                                   {"$set": {**decision, **audit}})
     if not changed.matched_count:
         return jsonify(error="Request already reviewed."), 409
@@ -237,7 +270,8 @@ def _decide(request_id, action):
         account_id = previous["accountId"]
     update = {"status": "approved", "requestId": request_id, "accountId": account_id,
               "cityId": row["cityId"], "sessionToken": None,
-              "challenge": None, "challengeUntil": None, **audit}
+              "signedInAt": None, "lastSeenAt": None, "revocationMessage": None,
+              "challenge": challenge, "challengeUntil": row.get("challengeUntil") if challenge else None, **audit}
     try:
         if row["previousId"] is None:
             if previous:
@@ -258,14 +292,29 @@ def _decide(request_id, action):
     return jsonify(ok=True)
 
 
+def _can_auto_approve(row):
+    return (app.config["AUTO_APPROVE_FIRST_DEVICE"] and row.get("firstEnrollment")
+            and row["previousId"] is None and _fresh(row.get("expiresAt"))
+            and not _db()["campaign_devices"].find_one({"_id": row["mobile"]}))
+
+
 def _challenge():
     row = _request_row(_payload().get("requestId"))
     if not row:
         return jsonify(status="revoked")
     if row["status"] == "pending":
+        if _can_auto_approve(row) and _eligible(row):
+            challenge = secrets.token_hex(32)
+            result = _db()["campaign_device_requests"].update_one(
+                {"_id": row["_id"], "status": "pending"},
+                {"$set": {"challenge": challenge, "challengeUntil": _now() + timedelta(seconds=90)}})
+            if result.matched_count:
+                return jsonify(status="firstEnrollment", challenge=challenge)
         return jsonify(status="pending" if _fresh(row.get("expiresAt")) else "rejected")
     if row["status"] == "rejected":
         return jsonify(status="rejected")
+    if row["status"] == "revoked":
+        return jsonify(status="revoked", message=row.get("revocationMessage") or "")
     if not _active(row) or not _eligible(row):
         return jsonify(status="revoked")
     challenge = secrets.token_hex(32)
@@ -280,6 +329,18 @@ def _login():
     payload = _payload()
     row = _request_row(payload.get("requestId"))
     signature = _decode(payload.get("signature"))
+    if (row and row["status"] == "pending" and signature and _can_auto_approve(row)
+            and row.get("challenge") and _fresh(row.get("challengeUntil"))):
+        challenge = row["challenge"]
+        expected = hmac.digest(row["secret"], challenge.encode("ascii"), "sha256")
+        if not hmac.compare_digest(expected, signature):
+            return jsonify(error="Device could not be verified."), 403
+        reviewed = _review_pending(row, "approve", {
+            "reviewedAt": _now(), "reviewedBy": "automatic-first-device",
+        }, challenge)
+        if isinstance(reviewed, tuple):
+            return reviewed
+        row["status"] = "approved"
     device = _active(row) if row and row["status"] == "approved" else None
     if not device or not signature or not device.get("challenge") or not _fresh(device.get("challengeUntil")):
         return jsonify(error="Approval or a fresh challenge is required."), 403
@@ -288,11 +349,13 @@ def _login():
         return jsonify(error="Device or membership could not be verified."), 403
 
     token = secrets.token_urlsafe(32)
+    now = _now()
     # Consuming the challenge and rotating the only accepted session are atomic.
     result = _db()["campaign_devices"].update_one({
         "_id": row["mobile"], "requestId": row["_id"], "status": "approved",
         "challenge": device["challenge"],
-    }, {"$set": {"challenge": None, "sessionToken": token}})
+    }, {"$set": {"challenge": None, "sessionToken": token,
+                 "signedInAt": now, "lastSeenAt": now}})
     if not result.matched_count:
         return jsonify(error="Request another challenge."), 409
     account = {"_id": device["accountId"], "mobileNumber": row["mobile"],
@@ -334,11 +397,24 @@ def _guard_session():
     if not valid:
         session.clear()
         if request.path.startswith("/api/") and not request.path.startswith("/api/public/device/"):
+            if active and active.get("requestId") == request_id and active.get("status") == "revoked":
+                return jsonify(status="revoked", message=active.get("revocationMessage") or "",
+                               error="Device access revoked."), 401
             return jsonify(error="Sign in on the approved phone."), 401
     elif request.endpoint == "logout":
         _db()["campaign_devices"].update_one(
             {"_id": mobile, "requestId": request_id, "sessionToken": session["campaignToken"]},
             {"$set": {"sessionToken": None}})
+    elif not active.get("lastSeenAt") or not _fresh(active["lastSeenAt"] + timedelta(seconds=30)):
+        _db()["campaign_devices"].update_one(
+            {"_id": mobile, "requestId": request_id, "sessionToken": session["campaignToken"]},
+            {"$set": {"lastSeenAt": _now()}})
+
+
+def _session_status():
+    if not getattr(g, "approved_campaign_device", False):
+        return jsonify(error="Sign in again"), 401
+    return jsonify(ok=True)
 
 
 def _prevent_alternate_login():
@@ -370,6 +446,7 @@ def _prevent_alternate_login():
 def register(application):
     application.before_request(_guard_session)
     application.before_request(_prevent_alternate_login)
+    application.get("/api/campaigns/device-session")(_session_status)
     application.post("/api/public/device/request")(_request_phone)
     application.post("/api/public/device/challenge")(_challenge)
     application.post("/api/public/device/login")(_login)

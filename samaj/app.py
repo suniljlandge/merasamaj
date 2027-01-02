@@ -203,6 +203,7 @@ def create_app(config=None, collection=None, correction_collection=None):
             "transliteration_corrections",
         ),
         OTP_TEST_MODE=env_flag("OTP_TEST_MODE"),
+        AUTO_APPROVE_FIRST_DEVICE=env_flag("AUTO_APPROVE_FIRST_DEVICE"),
         OTP_FIXED_CODE=os.getenv("OTP_FIXED_CODE", "").strip(),
         # UPI payment config for the Campaign Manager. Loaded from the
         # environment at startup so the campaign module can read them from
